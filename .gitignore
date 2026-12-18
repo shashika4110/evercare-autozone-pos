@@ -1,0 +1,17 @@
+.idea/
+.vscode/
+*.log
+.env
+backend/target/
+frontend/node_modules/
+frontend/dist/
+desktop/node_modules/
+desktop/resources/backend/
+desktop/resources/runtime/
+desktop/build/icon.ico
+desktop/build/icon.png
+desktop/build/evercare-autozone-logo.jpg
+installer-output/
+installer-output-v*/
+*.dump
+*.backup

@@ -1,0 +1,26 @@
+const { contextBridge, ipcRenderer } = require('electron')
+
+contextBridge.exposeInMainWorld('evercareDesktop', {
+  getSetupState: () => ipcRenderer.invoke('setup:state'),
+  detectPostgres: () => ipcRenderer.invoke('setup:detectPostgres'),
+  openPostgresDownload: () => ipcRenderer.invoke('setup:openPostgresDownload'),
+  completeSetup: (payload) => ipcRenderer.invoke('setup:complete', payload),
+  backupDatabase: (destinationDir) => ipcRenderer.invoke('db:backup', { destinationDir }),
+  listBackupDestinations: () => ipcRenderer.invoke('db:listBackupDestinations'),
+  chooseBackupDestination: () => ipcRenderer.invoke('db:chooseBackupDestination'),
+  chooseRestoreFile: () => ipcRenderer.invoke('db:chooseRestoreFile'),
+  restoreDatabase: (filePath, confirmation) => ipcRenderer.invoke('db:restore', { filePath, confirmation }),
+  getAppStatus: () => ipcRenderer.invoke('app:status'),
+  retryStart: () => ipcRenderer.invoke('app:retry'),
+  openBackupFolder: () => ipcRenderer.invoke('app:openBackupFolder'),
+  openLogsFolder: () => ipcRenderer.invoke('app:openLogsFolder'),
+  getApiBaseUrl: () => ipcRenderer.invoke('app:getApiBaseUrl'),
+  setCloudApiUrl: (url) => ipcRenderer.invoke('app:setCloudApiUrl', url),
+  printHtml: (payload) => ipcRenderer.invoke('print:open', payload),
+  getPrintPreviewState: (previewId) => ipcRenderer.invoke('print:getState', previewId),
+  renderPrintPreview: (payload) => ipcRenderer.invoke('print:renderPreview', payload),
+  executePrint: (payload) => ipcRenderer.invoke('print:execute', payload),
+  savePrintPdf: (payload) => ipcRenderer.invoke('print:savePdf', payload),
+  openSystemPrintDialog: (payload) => ipcRenderer.invoke('print:systemDialog', payload),
+  closePrintPreview: (previewId) => ipcRenderer.invoke('print:close', previewId),
+})

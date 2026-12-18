@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' file: data:;" />
+  <title>Evercare Autozone Setup</title>
+  <style>
+    html, body { margin: 0; min-height: 100%; font-family: Segoe UI, sans-serif; background: #efe8dc; color: #171410; }
+    .page { max-width: 760px; margin: 0 auto; padding: 28px 24px 40px; }
+    img { width: 92px; }
+    h1 { margin: 12px 0 6px; }
+    p, li { line-height: 1.45; }
+    .card { background: #fffaf3; border: 1px solid #e4d9c8; border-radius: 16px; padding: 20px; margin-top: 16px; }
+    label { display: block; font-weight: 600; margin-top: 12px; }
+    input, select {
+      width: 100%; box-sizing: border-box; margin-top: 6px; padding: 10px 12px;
+      border: 1px solid #d7cbb8; border-radius: 10px; font-size: 15px;
+    }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    button {
+      margin-top: 18px; background: #e11d2a; color: white; border: 0; border-radius: 10px;
+      padding: 12px 18px; font-weight: 700; cursor: pointer;
+    }
+    .muted { color: #6b645c; }
+    .error { color: #b91c1c; white-space: pre-wrap; }
+    .ok { color: #15803d; }
+    .warn { background: #fff4d6; border: 1px solid #f5c542; padding: 12px; border-radius: 12px; }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <img id="logo" alt="Evercare Autozone" />
+    <h1>First-run database setup</h1>
+    <p class="muted">This setup never deletes an existing business database. If <strong>autospare_pos</strong> already exists, it will be preserved.</p>
+    <div class="card">
+      <div id="detect">Checking PostgreSQL...</div>
+      <div id="missing" hidden>
+        <div class="warn">
+          PostgreSQL 17 was not found. Install the official 64-bit PostgreSQL 17 Windows installer, then click Re-check PostgreSQL.
+          Do not reset or replace an existing PostgreSQL server.
+        </div>
+        <p>Recommended: install PostgreSQL 17 from the official installer, keep the existing data directory, and remember the postgres administrator password.</p>
+        <div class="row">
+          <button type="button" id="downloadPg">Download PostgreSQL 17</button>
+          <button type="button" id="recheckPg" style="background:#1e293b">Re-check PostgreSQL</button>
+        </div>
+      </div>
+      <form id="form" hidden>
+        <p id="dbStatus"></p>
+        <div class="row">
+          <div>
+            <label>PostgreSQL host</label>
+            <input name="host" value="127.0.0.1" />
+          </div>
+          <div>
+            <label>Port</label>
+            <input name="port" value="5432" />
+          </div>
+        </div>
+        <label>Administrator username</label>
+        <input name="superuser" value="postgres" />
+        <label>Administrator password</label>
+        <input name="superuserPassword" type="password" autocomplete="off" />
+        <label>
+          <input name="createRestricted" type="checkbox" style="width:auto" checked />
+          Create a restricted application user for a new database
+        </label>
+        <p class="muted">If autospare_pos already exists, the restricted user option is ignored and the existing database is left intact. The administrator credentials you enter are used only to connect and are not stored unless you choose not to create a restricted user on a new database.</p>
+        <div class="error" id="error"></div>
+        <button type="submit">Save and start Evercare Autozone</button>
+      </form>
+    </div>
+  </div>
+  <script src="setup.js"></script>
+</body>
+</html>

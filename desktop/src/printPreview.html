@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-src file: data: blob:; object-src file: data: blob:;">
+  <title>Print Preview — Evercare Autozone</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: #f1f5f9;
+      color: #0f172a;
+      display: flex;
+      flex-direction: column;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 16px;
+      background: #ffffff;
+      border-bottom: 1px solid #cbd5e1;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+      z-index: 10;
+    }
+    .field {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #334155;
+    }
+    select, input[type="number"] {
+      height: 34px;
+      padding: 0 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-size: 13px;
+      background: #ffffff;
+      color: #0f172a;
+    }
+    select { min-width: 210px; max-width: 300px; }
+    #orientationSelect { min-width: 115px; }
+    input[type="number"] { width: 68px; }
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-left: auto;
+    }
+    button {
+      height: 34px;
+      padding: 0 14px;
+      border-radius: 6px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #0f172a;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover:not(:disabled) { background: #f8fafc; }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    button.primary {
+      background: #d92632;
+      border-color: #d92632;
+      color: #ffffff;
+    }
+    button.primary:hover:not(:disabled) { background: #b91c26; }
+    .status {
+      padding: 6px 16px;
+      font-size: 12.5px;
+      background: #e2e8f0;
+      color: #334155;
+      border-bottom: 1px solid #cbd5e1;
+      display: none;
+    }
+    .status.visible { display: block; }
+    .status.error { background: #fee2e2; color: #991b1b; }
+    .status.success { background: #dcfce7; color: #166534; }
+    .preview-wrap {
+      flex: 1;
+      min-height: 0;
+      padding: 12px;
+      display: flex;
+    }
+    #pdfFrame {
+      width: 100%;
+      height: 100%;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      background: #525659;
+    }
+  </style>
+</head>
+<body>
+  <header class="toolbar">
+    <label class="field">
+      Printer
+      <select id="printerSelect"></select>
+    </label>
+    <label class="field">
+      Copies
+      <input id="copiesInput" type="number" min="1" max="99" value="1">
+    </label>
+    <label class="field">
+      Orientation
+      <select id="orientationSelect">
+        <option value="portrait">Portrait</option>
+        <option value="landscape">Landscape</option>
+      </select>
+    </label>
+    <div class="actions">
+      <button id="savePdfBtn" type="button">Save PDF</button>
+      <button id="systemBtn" type="button">System Dialog…</button>
+      <button id="closeBtn" type="button">Close</button>
+      <button id="printBtn" class="primary" type="button">Print</button>
+    </div>
+  </header>
+  <div id="statusBar" class="status" role="status" aria-live="polite"></div>
+  <main class="preview-wrap">
+    <iframe id="pdfFrame" title="Print preview"></iframe>
+  </main>
+  <script src="printPreview.js"></script>
+</body>
+</html>

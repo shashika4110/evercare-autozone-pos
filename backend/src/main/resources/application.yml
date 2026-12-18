@@ -1,0 +1,33 @@
+spring:
+  application:
+    name: autospare-pos
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/autospare_pos}
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD:postgres}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: Asia/Colombo
+  flyway:
+    enabled: true
+    clean-disabled: true
+    locations: classpath:db/migration
+
+server:
+  port: ${SERVER_PORT:8080}
+
+app:
+  jwt:
+    secret: ${JWT_SECRET:change-this-development-secret-before-production-use}
+    expiration-minutes: ${JWT_EXPIRATION_MINUTES:480}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

@@ -1,0 +1,33 @@
+# Desktop / packaged profile. Activated only by the Electron wrapper.
+# Development `spring-boot:run` continues to use application.yml.
+spring:
+  config:
+    activate:
+      on-profile: desktop
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+    clean-disabled: true
+    locations: classpath:db/migration
+
+server:
+  port: ${SERVER_PORT:18080}
+  address: 127.0.0.1
+  shutdown: graceful
+
+app:
+  jwt:
+    secret: ${JWT_SECRET}
+    expiration-minutes: ${JWT_EXPIRATION_MINUTES:480}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
