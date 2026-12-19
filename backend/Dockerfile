@@ -8,5 +8,6 @@ RUN mvn -q -B -DskipTests package
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 COPY --from=build /app/target/*.jar app.jar
+ENV JAVA_OPTS="-XX:+UseSerialGC -Xms128m -Xmx256m -XX:MaxMetaspaceSize=110m"
 EXPOSE 8080
-ENTRYPOINT ["java", "-Dspring.profiles.active=cloud", "-Xmx384m", "-jar", "/app/app.jar"]
+ENTRYPOINT ["sh", "-c", "exec java -Dspring.profiles.active=cloud $JAVA_OPTS -jar /app/app.jar"]
