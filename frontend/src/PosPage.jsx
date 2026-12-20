@@ -58,6 +58,8 @@ export default function PosPage({ token }) {
   const [arrearsPaymentMethod, setArrearsPaymentMethod] = useState('CASH')
   const [arrearsPaymentSaving, setArrearsPaymentSaving] = useState(false)
   const [guestPaymentNotice, setGuestPaymentNotice] = useState('')
+  const [selectedCustomerInvoices, setSelectedCustomerInvoices] = useState([])
+  const [customerArrearsNotice, setCustomerArrearsNotice] = useState('')
   const [showCameraScanner, setShowCameraScanner] = useState(false)
   const searchRef = useRef(null)
   const cartRef = useRef(cart)
@@ -118,6 +120,28 @@ export default function PosPage({ token }) {
 
   const selectedCustomer = customers.find((customer) => String(customer.id) === customerId)
   const guestIdentity = customerSearch.trim()
+
+  useEffect(() => {
+    if (!selectedCustomer || Number(selectedCustomer.outstandingBalance || 0) <= 0) {
+      setSelectedCustomerInvoices([])
+      return undefined
+    }
+    let active = true
+    request(`/api/customers/${selectedCustomer.id}/account`)
+      .then((account) => {
+        if (!active) return
+        const unpaid = (account.invoices || [])
+          .filter((inv) => Number(inv.outstandingAmount || 0) > 0)
+          .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt))
+        setSelectedCustomerInvoices(unpaid)
+      })
+      .catch(() => {
+        if (active) setSelectedCustomerInvoices([])
+      })
+    return () => {
+      active = false
+    }
+  }, [selectedCustomer, request])
   useEffect(() => {
     if (customerId || guestIdentity.length < 3 || isGenericGuestIdentity(guestIdentity)) {
       return undefined
@@ -477,8 +501,85 @@ export default function PosPage({ token }) {
       setArrearsPaymentAmount('')
       setGuestPaymentNotice(`Payment recorded (${allocations}). Remaining balance: ${money.format(Number(result.outstandingBalance))}.`)
       setGuestAccountVersion((version) => version + 1)
+      if (result.allocations?.length > 0) {
+        const lastAllocation = result.allocations[result.allocations.length - 1]
+        const updatedInvoice = await request(`/api/sales/${lastAllocation.saleId}`)
+        setReceipt({
+          ...updatedInvoice,
+          paymentDate: new Date().toISOString(),
+          previousBalance: previousOutstanding,
+          previousArrearsPaid: amount,
+          totalPaymentReceived: amount,
+          totalBalanceAfter: Number(result.outstandingBalance),
+        })
+      }
     } catch (caught) {
       setGuestAccountError(caught.message)
+    } finally {
+      setArrearsPaymentSaving(false)
+    }
+  }
+
+  const recordCustomerArrearsPayment = async (event) => {
+    event.preventDefault()
+    if (!selectedCustomer) return
+    const amount = round2(Number(arrearsPaymentAmount))
+    if (!Number.isFinite(amount) || amount <= 0 || amount > previousOutstanding) {
+      setError('Enter an amount greater than zero and no more than the total arrears.')
+      return
+    }
+    if (selectedCustomerInvoices.length === 0) {
+      setError('No unpaid invoices found for this customer.')
+      return
+    }
+
+    setArrearsPaymentSaving(true)
+    setError('')
+    setCustomerArrearsNotice('')
+    try {
+      let remaining = amount
+      let latestOutstanding = previousOutstanding
+      let lastPaidSaleId = null
+      const allocations = []
+      for (const invoice of selectedCustomerInvoices) {
+        if (remaining <= 0) break
+        const due = round2(Number(invoice.outstandingAmount || 0))
+        if (due <= 0) continue
+        const apply = round2(Math.min(remaining, due))
+        const result = await request(`/api/customers/${selectedCustomer.id}/payments`, {
+          method: 'POST',
+          body: JSON.stringify({
+            saleId: invoice.id,
+            amount: apply,
+            method: arrearsPaymentMethod,
+            notes: 'Arrears payment from Billing',
+          }),
+        })
+        lastPaidSaleId = invoice.id
+        latestOutstanding = Number(result.customerOutstanding)
+        allocations.push(`${invoice.invoiceNo}: ${formatRs(apply)}`)
+        remaining = round2(remaining - apply)
+      }
+      setCustomers((current) => current.map((customer) =>
+        customer.id === selectedCustomer.id
+          ? { ...customer, outstandingBalance: latestOutstanding }
+          : customer,
+      ))
+      setArrearsPaymentAmount('')
+      setCustomerArrearsNotice(`Payment recorded (${allocations.join(', ')}). Remaining balance: ${formatRs(latestOutstanding)}.`)
+      if (lastPaidSaleId) {
+        const updatedInvoice = await request(`/api/sales/${lastPaidSaleId}`)
+        setReceipt({
+          ...updatedInvoice,
+          paymentDate: new Date().toISOString(),
+          previousBalance: previousOutstanding,
+          previousArrearsPaid: amount,
+          totalPaymentReceived: amount,
+          totalBalanceAfter: latestOutstanding,
+        })
+      }
+    } catch (caught) {
+      setError(caught.message)
     } finally {
       setArrearsPaymentSaving(false)
     }
@@ -615,10 +716,14 @@ export default function PosPage({ token }) {
                 )
               setCustomerSearch(explicitId && matched ? matched.name : value)
               setCustomerId(matched ? String(matched.id) : '')
+              if (matched?.customerType && matched.customerType !== saleType) {
+                changeSaleType(matched.customerType)
+              }
               setGuestAccount(null)
               setGuestAccountLoading(false)
               setGuestAccountError('')
               setGuestPaymentNotice('')
+              setCustomerArrearsNotice('')
               setArrearsPaymentAmount('')
             }} placeholder="Search name, phone, or customer ID (optional)" />
             <datalist id="pos-customers">
@@ -644,6 +749,7 @@ export default function PosPage({ token }) {
               {Number(selectedCustomer.outstandingBalance) > 0 && (
                 <div><AlertCircle size={16} /><span>Outstanding balance: <strong>{money.format(Number(selectedCustomer.outstandingBalance))}</strong></span></div>
               )}
+              {customerArrearsNotice && <small className="guest-arrears-notice">{customerArrearsNotice}</small>}
               <button type="button" className="text-button" onClick={() => setAccountCustomerId(selectedCustomer.id)}>
                 <History size={15} /> View purchases and account history
               </button>
@@ -714,8 +820,11 @@ export default function PosPage({ token }) {
               )}
             </div>
           )}
-          {cart.length === 0 && hasGuestArrears && (
-            <form className="pos-payments guest-account-payment" onSubmit={recordGuestAccountPayment}>
+          {cart.length === 0 && (hasGuestArrears || (selectedCustomer && previousOutstanding > 0)) && (
+            <form
+              className="pos-payments guest-account-payment"
+              onSubmit={selectedCustomer ? recordCustomerArrearsPayment : recordGuestAccountPayment}
+            >
               <div className="pos-section-title"><strong>Payment for previous arrears</strong></div>
               <small className="payment-scope-note">No products or new sale are needed. Payment is applied to the oldest unpaid invoice first.</small>
               <div className="payment-row single">
@@ -848,7 +957,7 @@ export default function PosPage({ token }) {
           {outstanding > 0 && selectedCustomer && <p className={exceedsCredit ? 'credit-warning' : 'credit-note'}>Available credit: {money.format(Math.max(0, Number(selectedCustomer.creditLimit) - Number(selectedCustomer.outstandingBalance)))}</p>}
           {outstanding > 0 && !selectedCustomer && guestIdentity && !isGenericGuestIdentity(guestIdentity) && <p className="credit-note">This guest credit will be tracked with {guestIdentity}.</p>}
           {cart.length === 0 && selectedCustomer && previousOutstanding > 0 && (
-            <p className="credit-warning">To pay a saved customer’s previous invoice, open View purchases and account history.</p>
+            <p className="credit-note">Or open View purchases and account history to pay a specific invoice.</p>
           )}
           <button className="primary-button checkout-button" disabled={saving || cart.length === 0 || hasInvalidDiscountLine || (hasGuestIdentity && !guestAccount)} onClick={checkout}>
             {saving
@@ -870,11 +979,16 @@ export default function PosPage({ token }) {
         }}>
           <section className="catalog-modal receipt-modal" role="dialog" aria-modal="true" aria-labelledby="receipt-title">
             <div className="modal-heading">
-              <div><span className="eyebrow">Sale complete · invoice saved</span><h2 id="receipt-title">Invoice {receipt.invoiceNo}</h2></div>
+              <div><span className="eyebrow">{receipt.paymentDate ? 'Payment recorded · updated invoice' : 'Sale complete · invoice saved'}</span><h2 id="receipt-title">Invoice {receipt.invoiceNo}</h2></div>
               <button className="modal-close" aria-label="Close receipt" onClick={() => setReceipt(null)}><X size={20} /></button>
             </div>
             <div className="receipt-details">
               <span>Customer</span><strong>{receipt.customerName}</strong>
+              {receipt.paymentDate && (
+                <>
+                  <span>Payment date</span><strong>{dateTime.format(new Date(receipt.paymentDate))}</strong>
+                </>
+              )}
               <span>Total</span><strong>{money.format(receipt.totalAmount)}</strong>
               {Number(receipt.previousBalance || 0) > 0 && (
                 <>

@@ -181,6 +181,7 @@ export function buildInvoicePrintHtml(invoice) {
       <div class="invoice-label">Invoice</div>
       <div class="invoice-no">${escapeHtml(invoice.invoiceNo || '')}</div>
       <div class="meta">Date: ${escapeHtml(dateText)}</div>
+      ${invoice.paymentDate ? `<div class="meta">Payment date: ${escapeHtml(new Date(invoice.paymentDate).toLocaleString(company.locale))}</div>` : ''}
       <div class="meta">Sale type: ${escapeHtml(invoice.saleType || '')}</div>
     </div>
   </div>

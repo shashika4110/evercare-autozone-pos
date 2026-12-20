@@ -46,7 +46,12 @@ export async function downloadInvoicePdf(invoice) {
   pdf.text(`Phone: ${company.phone}  ·  Email: ${company.email}`, brandX, y + 17)
 
   pdf.text(`Date: ${new Date(invoice.createdAt).toLocaleString(company.locale)}`, pageWidth - margin, y + 11, { align: 'right' })
-  pdf.text(`Sale type: ${invoice.saleType}`, pageWidth - margin, y + 16, { align: 'right' })
+  if (invoice.paymentDate) {
+    pdf.text(`Payment date: ${new Date(invoice.paymentDate).toLocaleString(company.locale)}`, pageWidth - margin, y + 16, { align: 'right' })
+    pdf.text(`Sale type: ${invoice.saleType}`, pageWidth - margin, y + 21, { align: 'right' })
+  } else {
+    pdf.text(`Sale type: ${invoice.saleType}`, pageWidth - margin, y + 16, { align: 'right' })
+  }
 
   y += 24
   pdf.setDrawColor(210, 220, 232)
