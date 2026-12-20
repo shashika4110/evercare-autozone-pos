@@ -225,14 +225,31 @@ public class ProductService {
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Active brand not found"));
         }
 
+        DiscountCalculator.DiscountResult retailDiscount = DiscountCalculator.calculate(
+                request.retailPrice(),
+                request.retailDiscountType(),
+                request.retailDiscountValue(),
+                request.purchasePrice()
+        );
+        DiscountCalculator.DiscountResult wholesaleDiscount = DiscountCalculator.calculate(
+                request.wholesalePrice(),
+                request.wholesaleDiscountType(),
+                request.wholesaleDiscountValue(),
+                request.purchasePrice()
+        );
+
         product.setName(request.name().trim());
         product.setCategory(category);
         product.setBrand(brand);
         product.setPartNumber(clean(request.partNumber()));
         product.setDescription(clean(request.description()));
-        product.setPurchasePrice(request.purchasePrice());
-        product.setRetailPrice(request.retailPrice());
-        product.setWholesalePrice(request.wholesalePrice());
+        product.setPurchasePrice(DiscountCalculator.normalizeValue(request.purchasePrice()));
+        product.setRetailPrice(retailDiscount.originalPrice());
+        product.setRetailDiscountType(retailDiscount.discountType());
+        product.setRetailDiscountValue(retailDiscount.discountValue());
+        product.setWholesalePrice(wholesaleDiscount.originalPrice());
+        product.setWholesaleDiscountType(wholesaleDiscount.discountType());
+        product.setWholesaleDiscountValue(wholesaleDiscount.discountValue());
         product.setMinimumStock(request.minimumStock());
         product.setUnit(request.unit().trim());
     }
@@ -245,6 +262,16 @@ public class ProductService {
         );
         Category category = product.getCategory();
         Brand brand = product.getBrand();
+        DiscountCalculator.DiscountResult retailDiscount = DiscountCalculator.computeUnchecked(
+                product.getRetailPrice(),
+                product.getRetailDiscountType(),
+                product.getRetailDiscountValue()
+        );
+        DiscountCalculator.DiscountResult wholesaleDiscount = DiscountCalculator.computeUnchecked(
+                product.getWholesalePrice(),
+                product.getWholesaleDiscountType(),
+                product.getWholesaleDiscountValue()
+        );
         return new ProductResponse(
                 product.getId(),
                 product.getSku(),
@@ -258,7 +285,15 @@ public class ProductService {
                 product.getDescription(),
                 product.getPurchasePrice(),
                 product.getRetailPrice(),
+                retailDiscount.discountType(),
+                retailDiscount.discountValue(),
+                retailDiscount.discountAmount(),
+                retailDiscount.finalPrice(),
                 product.getWholesalePrice(),
+                wholesaleDiscount.discountType(),
+                wholesaleDiscount.discountValue(),
+                wholesaleDiscount.discountAmount(),
+                wholesaleDiscount.finalPrice(),
                 stock == null ? 0 : stock,
                 product.getMinimumStock(),
                 product.getUnit(),

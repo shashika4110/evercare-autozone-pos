@@ -24,10 +24,43 @@ public record ProductRequest(
         @NotNull @Min(0) Integer minimumStock,
         @NotBlank @Size(max = 30) String unit,
         @Min(0) Integer initialStock,
-        List<@Valid VehicleCompatibilityRequest> compatibleVehicles
+        List<@Valid VehicleCompatibilityRequest> compatibleVehicles,
+        String retailDiscountType,
+        @PositiveOrZero BigDecimal retailDiscountValue,
+        String wholesaleDiscountType,
+        @PositiveOrZero BigDecimal wholesaleDiscountValue
 ) {
     public ProductRequest {
         compatibleVehicles = compatibleVehicles == null ? List.of() : List.copyOf(compatibleVehicles);
+        retailDiscountType = retailDiscountType == null || retailDiscountType.isBlank()
+                ? "PERCENTAGE"
+                : retailDiscountType.trim().toUpperCase();
+        retailDiscountValue = retailDiscountValue == null ? BigDecimal.ZERO : retailDiscountValue;
+        wholesaleDiscountType = wholesaleDiscountType == null || wholesaleDiscountType.isBlank()
+                ? "PERCENTAGE"
+                : wholesaleDiscountType.trim().toUpperCase();
+        wholesaleDiscountValue = wholesaleDiscountValue == null ? BigDecimal.ZERO : wholesaleDiscountValue;
+    }
+
+    public ProductRequest(
+            String sku,
+            String barcode,
+            String name,
+            Long categoryId,
+            Long brandId,
+            String partNumber,
+            String description,
+            BigDecimal purchasePrice,
+            BigDecimal retailPrice,
+            BigDecimal wholesalePrice,
+            Integer minimumStock,
+            String unit,
+            Integer initialStock,
+            List<VehicleCompatibilityRequest> compatibleVehicles
+    ) {
+        this(sku, barcode, name, categoryId, brandId, partNumber, description, purchasePrice,
+                retailPrice, wholesalePrice, minimumStock, unit, initialStock, compatibleVehicles,
+                "PERCENTAGE", BigDecimal.ZERO, "PERCENTAGE", BigDecimal.ZERO);
     }
 
     public ProductRequest(
@@ -46,6 +79,7 @@ public record ProductRequest(
             Integer initialStock
     ) {
         this(sku, barcode, name, categoryId, brandId, partNumber, description, purchasePrice,
-                retailPrice, wholesalePrice, minimumStock, unit, initialStock, List.of());
+                retailPrice, wholesalePrice, minimumStock, unit, initialStock, List.of(),
+                "PERCENTAGE", BigDecimal.ZERO, "PERCENTAGE", BigDecimal.ZERO);
     }
 }

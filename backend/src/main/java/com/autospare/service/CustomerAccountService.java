@@ -101,14 +101,18 @@ public class CustomerAccountService {
         Map<Long, List<SaleLineResponse>> linesBySale = new HashMap<>();
         jdbcTemplate.query("""
                 SELECT si.sale_id, si.id AS sale_item_id, si.product_id, si.sku, si.product_name,
-                       si.quantity, si.unit_price, si.line_total,
+                       si.quantity, si.unit_price, si.discount_type, si.discount_value,
+                       si.discount_percentage, si.unit_discount_amount, si.final_unit_price,
+                       si.discount_amount, si.net_sales_amount,
                        COALESCE(SUM(sri.quantity), 0) AS returned_quantity
                 FROM sale_items si
                 JOIN sales s ON s.id = si.sale_id
                 LEFT JOIN sales_return_items sri ON sri.sale_item_id = si.id
                 WHERE s.customer_id = ?
                 GROUP BY si.id, si.sale_id, si.product_id, si.sku, si.product_name,
-                         si.quantity, si.unit_price, si.line_total
+                         si.quantity, si.unit_price, si.discount_type, si.discount_value,
+                         si.discount_percentage, si.unit_discount_amount, si.final_unit_price,
+                         si.discount_amount, si.net_sales_amount, s.created_at
                 ORDER BY s.created_at DESC, si.id
                 """, (rs, rowNum) -> {
             long saleId = rs.getLong("sale_id");
@@ -118,7 +122,13 @@ public class CustomerAccountService {
                     rs.getString("product_name"),
                     rs.getInt("quantity"),
                     rs.getBigDecimal("unit_price"),
-                    rs.getBigDecimal("line_total"),
+                    rs.getString("discount_type"),
+                    rs.getBigDecimal("discount_value"),
+                    rs.getBigDecimal("discount_percentage"),
+                    rs.getBigDecimal("unit_discount_amount"),
+                    rs.getBigDecimal("final_unit_price"),
+                    rs.getBigDecimal("discount_amount"),
+                    rs.getBigDecimal("net_sales_amount"),
                     rs.getLong("sale_item_id"),
                     rs.getInt("returned_quantity")
             );

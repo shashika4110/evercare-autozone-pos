@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { AlertCircle, Box, Camera, Edit3, Plus, Printer, ScanBarcode, Search, X } from 'lucide-react'
 import BarcodeCameraScanner from './BarcodeCameraScanner.jsx'
 import { printBarcodeLabels } from './barcodeLabels.js'
+import { DISCOUNT_TYPES, calculateDiscount, formatPct, formatRs } from './discountUtils.js'
 
 const blankVehicle = {
   make: '',
@@ -21,7 +22,11 @@ const blankProduct = {
   description: '',
   purchasePrice: '',
   retailPrice: '',
+  retailDiscountType: DISCOUNT_TYPES.PERCENTAGE,
+  retailDiscountValue: '0',
   wholesalePrice: '',
+  wholesaleDiscountType: DISCOUNT_TYPES.PERCENTAGE,
+  wholesaleDiscountValue: '0',
   minimumStock: 0,
   unit: 'piece',
   initialStock: 0,
@@ -154,7 +159,11 @@ export default function ProductsPage({ token, prefillBarcode, onPrefillConsumed 
       description: product.description || '',
       purchasePrice: product.purchasePrice,
       retailPrice: product.retailPrice,
+      retailDiscountType: product.retailDiscountType || DISCOUNT_TYPES.PERCENTAGE,
+      retailDiscountValue: product.retailDiscountValue ?? 0,
       wholesalePrice: product.wholesalePrice,
+      wholesaleDiscountType: product.wholesaleDiscountType || DISCOUNT_TYPES.PERCENTAGE,
+      wholesaleDiscountValue: product.wholesaleDiscountValue ?? 0,
       minimumStock: product.minimumStock,
       unit: product.unit,
       initialStock: 0,
@@ -164,8 +173,29 @@ export default function ProductsPage({ token, prefillBarcode, onPrefillConsumed 
     setError('')
   }
 
+  const retailCalc = calculateDiscount({
+    originalPrice: productForm.retailPrice,
+    discountType: productForm.retailDiscountType,
+    discountValue: productForm.retailDiscountValue,
+    purchasePrice: productForm.purchasePrice,
+  })
+  const wholesaleCalc = calculateDiscount({
+    originalPrice: productForm.wholesalePrice,
+    discountType: productForm.wholesaleDiscountType,
+    discountValue: productForm.wholesaleDiscountValue,
+    purchasePrice: productForm.purchasePrice,
+  })
+
   const saveProduct = async (event) => {
     event.preventDefault()
+    if (!retailCalc.isValid) {
+      setError(retailCalc.warning)
+      return
+    }
+    if (!wholesaleCalc.isValid) {
+      setError(wholesaleCalc.warning)
+      return
+    }
     const barcode = productForm.barcode.trim()
     const duplicate = products.find((product) =>
       barcode
@@ -186,7 +216,11 @@ export default function ProductsPage({ token, prefillBarcode, onPrefillConsumed 
       brandId: productForm.brandId ? Number(productForm.brandId) : null,
       purchasePrice: Number(productForm.purchasePrice),
       retailPrice: Number(productForm.retailPrice),
+      retailDiscountType: productForm.retailDiscountType,
+      retailDiscountValue: Number(productForm.retailDiscountValue || 0),
       wholesalePrice: Number(productForm.wholesalePrice),
+      wholesaleDiscountType: productForm.wholesaleDiscountType,
+      wholesaleDiscountValue: Number(productForm.wholesaleDiscountValue || 0),
       minimumStock: Number(productForm.minimumStock),
       initialStock: Number(productForm.initialStock),
       compatibleVehicles: productForm.compatibleVehicles
@@ -411,7 +445,20 @@ export default function ProductsPage({ token, prefillBarcode, onPrefillConsumed 
                 </td>
                 <td><span className="sku-label">{product.sku}</span><div className="product-subtext">{product.barcode || 'No barcode'}</div></td>
                 <td>{product.categoryName}</td>
-                <td>{currency.format(product.retailPrice)}</td>
+                <td>
+                  <div>{currency.format(product.finalRetailPrice ?? product.retailPrice)}</div>
+                  {Number(product.retailDiscountAmount || 0) > 0 && (
+                    <div className="product-subtext">
+                      Orig: {formatRs(product.retailPrice)} ({formatPct(
+                        product.retailDiscountType === DISCOUNT_TYPES.PERCENTAGE
+                          ? product.retailDiscountValue
+                          : (Number(product.retailPrice) > 0
+                              ? (Number(product.retailDiscountAmount) / Number(product.retailPrice)) * 100
+                              : 0),
+                      )})
+                    </div>
+                  )}
+                </td>
                 <td>
                   <span className={product.currentStock <= product.minimumStock ? 'stock-badge low' : 'stock-badge'}>
                     {product.currentStock} {product.unit}
@@ -501,6 +548,82 @@ export default function ProductsPage({ token, prefillBarcode, onPrefillConsumed 
                 <label>Purchase price (LKR)<input type="number" name="purchasePrice" value={productForm.purchasePrice} onChange={setField} min="0" step="0.01" required /></label>
                 <label>Retail price (LKR)<input type="number" name="retailPrice" value={productForm.retailPrice} onChange={setField} min="0" step="0.01" required /></label>
                 <label>Wholesale price (LKR)<input type="number" name="wholesalePrice" value={productForm.wholesalePrice} onChange={setField} min="0" step="0.01" required /></label>
+              </div>
+              <div className="product-discount-panels">
+                <div className={`product-discount-card${!retailCalc.isValid && productForm.retailPrice !== '' ? ' invalid' : ''}`}>
+                  <strong>Retail discount</strong>
+                  <div className="form-grid">
+                    <label>Retail discount type
+                      <select name="retailDiscountType" value={productForm.retailDiscountType} onChange={setField}>
+                        <option value={DISCOUNT_TYPES.PERCENTAGE}>Percentage (%)</option>
+                        <option value={DISCOUNT_TYPES.FIXED_AMOUNT}>Fixed amount (LKR)</option>
+                      </select>
+                    </label>
+                    <label>Retail discount value ({productForm.retailDiscountType === DISCOUNT_TYPES.PERCENTAGE ? '%' : 'LKR'})
+                      <input
+                        type="number"
+                        name="retailDiscountValue"
+                        value={productForm.retailDiscountValue}
+                        onChange={setField}
+                        min="0"
+                        max={productForm.retailDiscountType === DISCOUNT_TYPES.PERCENTAGE ? '100' : undefined}
+                        step="0.01"
+                      />
+                    </label>
+                  </div>
+                  <div className="discount-summary-grid">
+                    <div>
+                      <span>Discount amount (LKR)</span>
+                      <strong>{formatRs(retailCalc.discountAmount)} ({formatPct(retailCalc.equivalentPercentage)})</strong>
+                    </div>
+                    <div>
+                      <span>Final retail price (LKR)</span>
+                      <strong className={!retailCalc.isValid && productForm.retailPrice !== '' ? 'price-invalid' : 'price-final'}>
+                        {formatRs(retailCalc.finalPrice)}
+                      </strong>
+                    </div>
+                  </div>
+                  {!retailCalc.isValid && productForm.retailPrice !== '' && (
+                    <div className="discount-warning"><AlertCircle size={15} /><span>{retailCalc.warning}</span></div>
+                  )}
+                </div>
+                <div className={`product-discount-card${!wholesaleCalc.isValid && productForm.wholesalePrice !== '' ? ' invalid' : ''}`}>
+                  <strong>Wholesale discount</strong>
+                  <div className="form-grid">
+                    <label>Wholesale discount type
+                      <select name="wholesaleDiscountType" value={productForm.wholesaleDiscountType} onChange={setField}>
+                        <option value={DISCOUNT_TYPES.PERCENTAGE}>Percentage (%)</option>
+                        <option value={DISCOUNT_TYPES.FIXED_AMOUNT}>Fixed amount (LKR)</option>
+                      </select>
+                    </label>
+                    <label>Wholesale discount value ({productForm.wholesaleDiscountType === DISCOUNT_TYPES.PERCENTAGE ? '%' : 'LKR'})
+                      <input
+                        type="number"
+                        name="wholesaleDiscountValue"
+                        value={productForm.wholesaleDiscountValue}
+                        onChange={setField}
+                        min="0"
+                        max={productForm.wholesaleDiscountType === DISCOUNT_TYPES.PERCENTAGE ? '100' : undefined}
+                        step="0.01"
+                      />
+                    </label>
+                  </div>
+                  <div className="discount-summary-grid">
+                    <div>
+                      <span>Discount amount (LKR)</span>
+                      <strong>{formatRs(wholesaleCalc.discountAmount)} ({formatPct(wholesaleCalc.equivalentPercentage)})</strong>
+                    </div>
+                    <div>
+                      <span>Final wholesale price (LKR)</span>
+                      <strong className={!wholesaleCalc.isValid && productForm.wholesalePrice !== '' ? 'price-invalid' : 'price-final'}>
+                        {formatRs(wholesaleCalc.finalPrice)}
+                      </strong>
+                    </div>
+                  </div>
+                  {!wholesaleCalc.isValid && productForm.wholesalePrice !== '' && (
+                    <div className="discount-warning"><AlertCircle size={15} /><span>{wholesaleCalc.warning}</span></div>
+                  )}
+                </div>
               </div>
               <div className="form-grid three">
                 <label>Minimum stock<input type="number" name="minimumStock" value={productForm.minimumStock} onChange={setField} min="0" step="1" required /></label>

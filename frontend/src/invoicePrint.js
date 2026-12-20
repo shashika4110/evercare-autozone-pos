@@ -1,6 +1,7 @@
 import { company } from './company.js'
+import { formatLineDiscountDisplay, formatRs } from './discountUtils.js'
 
-const money = (value) => `${company.currency} ${Number(value || 0).toFixed(2)}`
+const money = (value) => formatRs(value)
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -24,15 +25,20 @@ export function buildInvoicePrintHtml(invoice) {
   )
   const hasPreviousBalance = previousBalance > 0 || previousArrearsPaid > 0
 
-  const rows = (invoice.items || []).map((item) => `
+  const rows = (invoice.items || []).map((item) => {
+    const discountText = formatLineDiscountDisplay(item.discountPercentage ?? 0, item.unitDiscountAmount ?? 0)
+    const finalUnitPrice = item.finalUnitPrice ?? item.unitPrice
+    return `
     <tr>
       <td>${escapeHtml(item.productName || '')}</td>
-      <td>${escapeHtml(item.sku || '')}</td>
       <td class="num">${escapeHtml(item.quantity)}</td>
       <td class="num">${escapeHtml(money(item.unitPrice))}</td>
+      <td class="num">${escapeHtml(discountText)}</td>
+      <td class="num">${escapeHtml(money(finalUnitPrice))}</td>
       <td class="num">${escapeHtml(money(item.lineTotal))}</td>
     </tr>
-  `).join('')
+  `
+  }).join('')
 
   const totals = hasPreviousBalance
     ? [
@@ -185,10 +191,11 @@ export function buildInvoicePrintHtml(invoice) {
     <thead>
       <tr>
         <th>Product</th>
-        <th>SKU</th>
         <th class="num">Qty</th>
-        <th class="num">Unit price</th>
-        <th class="num">Line total</th>
+        <th class="num">Orig. Price</th>
+        <th class="num">Discount</th>
+        <th class="num">Final Price</th>
+        <th class="num">Line Total</th>
       </tr>
     </thead>
     <tbody>

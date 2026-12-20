@@ -41,8 +41,16 @@ public class Product {
     private BigDecimal purchasePrice;
     @Column(name = "retail_price", nullable = false, precision = 12, scale = 2)
     private BigDecimal retailPrice;
+    @Column(name = "retail_discount_type", nullable = false, length = 20)
+    private String retailDiscountType = "PERCENTAGE";
+    @Column(name = "retail_discount_value", nullable = false, precision = 12, scale = 2)
+    private BigDecimal retailDiscountValue = BigDecimal.ZERO;
     @Column(name = "wholesale_price", nullable = false, precision = 12, scale = 2)
     private BigDecimal wholesalePrice;
+    @Column(name = "wholesale_discount_type", nullable = false, length = 20)
+    private String wholesaleDiscountType = "PERCENTAGE";
+    @Column(name = "wholesale_discount_value", nullable = false, precision = 12, scale = 2)
+    private BigDecimal wholesaleDiscountValue = BigDecimal.ZERO;
     @Column(name = "minimum_stock", nullable = false)
     private int minimumStock;
     @Column(nullable = false, length = 30)
@@ -83,8 +91,16 @@ public class Product {
     public void setPurchasePrice(BigDecimal purchasePrice) { this.purchasePrice = purchasePrice; }
     public BigDecimal getRetailPrice() { return retailPrice; }
     public void setRetailPrice(BigDecimal retailPrice) { this.retailPrice = retailPrice; }
+    public String getRetailDiscountType() { return retailDiscountType; }
+    public void setRetailDiscountType(String retailDiscountType) { this.retailDiscountType = retailDiscountType; }
+    public BigDecimal getRetailDiscountValue() { return retailDiscountValue; }
+    public void setRetailDiscountValue(BigDecimal retailDiscountValue) { this.retailDiscountValue = retailDiscountValue; }
     public BigDecimal getWholesalePrice() { return wholesalePrice; }
     public void setWholesalePrice(BigDecimal wholesalePrice) { this.wholesalePrice = wholesalePrice; }
+    public String getWholesaleDiscountType() { return wholesaleDiscountType; }
+    public void setWholesaleDiscountType(String wholesaleDiscountType) { this.wholesaleDiscountType = wholesaleDiscountType; }
+    public BigDecimal getWholesaleDiscountValue() { return wholesaleDiscountValue; }
+    public void setWholesaleDiscountValue(BigDecimal wholesaleDiscountValue) { this.wholesaleDiscountValue = wholesaleDiscountValue; }
     public int getMinimumStock() { return minimumStock; }
     public void setMinimumStock(int minimumStock) { this.minimumStock = minimumStock; }
     public String getUnit() { return unit; }

@@ -3168,3 +3168,157 @@
     color: #ffffff;
   }
 }
+
+
+/* Product & Billing Discount Enhancement */
+.product-discount-panels {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.product-discount-card {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.product-discount-card.invalid {
+  border-color: #dc2626;
+  background: #fef2f2;
+}
+
+.discount-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed #cbd5e1;
+}
+
+.discount-summary-grid > div {
+  display: grid;
+  gap: 2px;
+}
+
+.discount-summary-grid span {
+  font-size: 12px;
+  color: #475569;
+}
+
+.price-final {
+  color: #0f766e;
+  font-size: 15px;
+}
+
+.price-invalid {
+  color: #dc2626;
+  font-size: 15px;
+}
+
+.discount-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fee2e2;
+  color: #991b1b;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.cart-line.invalid {
+  border-color: #dc2626;
+  background: #fef2f2;
+}
+
+.cart-line-pricing {
+  display: grid;
+  gap: 3px;
+  margin: 6px 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: #f8fafc;
+  font-size: 12.5px;
+}
+
+.cart-price-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  color: #475569;
+}
+
+.cart-price-row.discount {
+  color: #b45309;
+  font-weight: 600;
+}
+
+.cart-price-row.final {
+  color: #0f172a;
+  font-size: 13.5px;
+}
+
+.cart-price-row.final strong {
+  color: #0f766e;
+}
+
+.cart-discount-editor {
+  display: grid;
+  grid-template-columns: 88px 1fr;
+  gap: 8px;
+  margin: 6px 0;
+}
+
+.cart-discount-editor select,
+.cart-discount-editor input {
+  min-height: 34px;
+  padding: 4px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  font-size: 13px;
+}
+
+.pos-discount-summary {
+  display: grid;
+  gap: 4px;
+  padding: 8px 0;
+  border-top: 1px solid #e2e8f0;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.pos-product-price > span {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+}
+
+.pos-product-orig {
+  font-size: 11px;
+  color: #64748b;
+  text-decoration: line-through;
+}
+
+.receipt-line-item {
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.receipt-line-sub {
+  display: block;
+  font-size: 11.5px;
+  color: #64748b;
+}
+
+@media (max-width: 768px) {
+  .product-discount-panels {
+    grid-template-columns: 1fr;
+  }
+}

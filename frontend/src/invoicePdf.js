@@ -1,6 +1,7 @@
 import { company } from './company.js'
+import { formatLineDiscountDisplay, formatRs } from './discountUtils.js'
 
-const money = (value) => `${company.currency} ${Number(value || 0).toFixed(2)}`
+const money = (value) => formatRs(value)
 
 export async function downloadInvoicePdf(invoice) {
   const { jsPDF } = await import('jspdf')
@@ -62,31 +63,38 @@ export async function downloadInvoicePdf(invoice) {
     pdf.setFillColor(239, 244, 250)
     pdf.rect(margin, y - 5, pageWidth - margin * 2, 9, 'F')
     pdf.setFont('helvetica', 'bold')
-    pdf.setFontSize(10)
+    pdf.setFontSize(8.5)
     pdf.setTextColor(17, 24, 39)
     pdf.text('Product', margin + 2, y)
-    pdf.text('SKU', 105, y)
-    pdf.text('Qty', 132, y, { align: 'right' })
-    pdf.text('Unit price', 163, y, { align: 'right' })
-    pdf.text('Line total', pageWidth - margin - 2, y, { align: 'right' })
+    pdf.text('Qty', 82, y, { align: 'right' })
+    pdf.text('Orig. Price', 110, y, { align: 'right' })
+    pdf.text('Discount', 142, y, { align: 'right' })
+    pdf.text('Final Price', 167, y, { align: 'right' })
+    pdf.text('Line Total', pageWidth - margin - 2, y, { align: 'right' })
     y += 8
     pdf.setFont('helvetica', 'normal')
   }
 
   drawTableHeader()
   for (const item of invoice.items || []) {
-    const nameLines = pdf.splitTextToSize(item.productName || '', 72)
-    if (y + Math.max(6, nameLines.length * 5) > 275) {
+    const nameLines = pdf.splitTextToSize(item.productName || '', 50)
+    const rowHeight = Math.max(7, nameLines.length * 4.5 + 3)
+    if (y + rowHeight > 275) {
       pdf.addPage()
       y = 20
       drawTableHeader()
     }
+    const discountText = formatLineDiscountDisplay(item.discountPercentage ?? 0, item.unitDiscountAmount ?? 0)
+    const finalUnitPrice = item.finalUnitPrice ?? item.unitPrice
+    pdf.setFontSize(8.5)
+    pdf.setTextColor(17, 24, 39)
     pdf.text(nameLines, margin + 2, y)
-    pdf.text(String(item.sku || ''), 105, y)
-    pdf.text(String(item.quantity), 132, y, { align: 'right' })
-    pdf.text(money(item.unitPrice), 163, y, { align: 'right' })
+    pdf.text(String(item.quantity), 82, y, { align: 'right' })
+    pdf.text(money(item.unitPrice), 110, y, { align: 'right' })
+    pdf.text(discountText, 142, y, { align: 'right' })
+    pdf.text(money(finalUnitPrice), 167, y, { align: 'right' })
     pdf.text(money(item.lineTotal), pageWidth - margin - 2, y, { align: 'right' })
-    y += Math.max(7, nameLines.length * 5 + 2)
+    y += rowHeight
   }
 
   if (y > 205) {

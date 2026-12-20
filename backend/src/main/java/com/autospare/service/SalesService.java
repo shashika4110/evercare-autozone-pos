@@ -43,7 +43,12 @@ public class SalesService {
 
     @Transactional
     public SaleResponse checkout(CheckoutRequest request) {
-        BigDecimal discount = money(request.discountAmount());
+        if (request.discountAmount() != null && request.discountAmount().signum() > 0) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "General invoice discount is not supported; configure discounts per product line"
+            );
+        }
         Map<Long, SaleItemRequest> requestedItems = new HashMap<>();
         for (SaleItemRequest item : request.items()) {
             if (requestedItems.putIfAbsent(item.productId(), item) != null) {
@@ -60,7 +65,9 @@ public class SalesService {
         }
 
         BigDecimal subtotal = BigDecimal.ZERO.setScale(2);
+        BigDecimal discount = BigDecimal.ZERO.setScale(2);
         List<PreparedLine> lines = new ArrayList<>();
+        boolean isWholesale = "WHOLESALE".equals(request.saleType());
         for (SaleItemRequest item : request.items()) {
             LockedProduct product = products.get(item.productId());
             if (item.quantity() > product.quantityOnHand()) {
@@ -69,24 +76,49 @@ public class SalesService {
                         "Insufficient stock for " + product.name() + " (available: " + product.quantityOnHand() + ")"
                 );
             }
-            BigDecimal price = request.saleType().equals("WHOLESALE")
-                    ? product.wholesalePrice()
-                    : product.retailPrice();
-            BigDecimal lineTotal = price.multiply(BigDecimal.valueOf(item.quantity())).setScale(2, RoundingMode.HALF_UP);
-            subtotal = subtotal.add(lineTotal);
+            BigDecimal originalPrice = isWholesale ? product.wholesalePrice() : product.retailPrice();
+            boolean useProductDefault = item.discountType() == null && item.discountValue() == null;
+            String requestedDiscountType = useProductDefault
+                    ? (isWholesale ? product.wholesaleDiscountType() : product.retailDiscountType())
+                    : item.discountType();
+            BigDecimal requestedDiscountValue = useProductDefault
+                    ? (isWholesale ? product.wholesaleDiscountValue() : product.retailDiscountValue())
+                    : item.discountValue();
+
+            DiscountCalculator.DiscountResult discountCalc = DiscountCalculator.calculate(
+                    originalPrice,
+                    requestedDiscountType,
+                    requestedDiscountValue,
+                    product.purchasePrice()
+            );
+
+            BigDecimal qty = BigDecimal.valueOf(item.quantity());
+            BigDecimal originalLineTotal = discountCalc.originalPrice().multiply(qty).setScale(2, RoundingMode.HALF_UP);
+            BigDecimal lineDiscountAmount = discountCalc.discountAmount().multiply(qty).setScale(2, RoundingMode.HALF_UP);
+            BigDecimal netSalesAmount = discountCalc.finalPrice().multiply(qty).setScale(2, RoundingMode.HALF_UP);
+            subtotal = subtotal.add(originalLineTotal);
+            discount = discount.add(lineDiscountAmount);
             BigDecimal unitCost = product.averageUnitCost();
-            BigDecimal cogs = unitCost.multiply(BigDecimal.valueOf(item.quantity())).setScale(2, RoundingMode.HALF_UP);
+            BigDecimal cogs = unitCost.multiply(qty).setScale(2, RoundingMode.HALF_UP);
             lines.add(new PreparedLine(
-                    item.productId(), item.quantity(), product, price, lineTotal,
-                    unitCost, cogs, BigDecimal.ZERO.setScale(2), lineTotal
+                    item.productId(),
+                    item.quantity(),
+                    product,
+                    discountCalc.originalPrice(),
+                    originalLineTotal,
+                    unitCost,
+                    cogs,
+                    discountCalc.discountType(),
+                    discountCalc.discountValue(),
+                    discountCalc.equivalentPercentage(),
+                    discountCalc.discountAmount(),
+                    discountCalc.finalPrice(),
+                    lineDiscountAmount,
+                    netSalesAmount
             ));
         }
 
-        if (discount.compareTo(subtotal) > 0) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Discount cannot exceed the subtotal");
-        }
         BigDecimal total = subtotal.subtract(discount).setScale(2, RoundingMode.HALF_UP);
-        lines = allocateDiscount(lines, discount, subtotal);
         String invoiceCustomerName = customer == null
                 ? cleanCustomerName(request.customerName())
                 : customer.name();
@@ -203,11 +235,14 @@ public class SalesService {
             jdbcTemplate.update("""
                     INSERT INTO sale_items
                         (sale_id, product_id, product_name, sku, quantity, unit_price, unit_cost,
-                         line_total, discount_amount, net_sales_amount, cogs_amount)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                         line_total, discount_amount, net_sales_amount, cogs_amount,
+                         discount_type, discount_value, discount_percentage, unit_discount_amount, final_unit_price)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """, saleId, line.productId(), line.product().name(), line.product().sku(),
                     line.quantity(), line.unitPrice(), line.unitCost(), line.lineTotal(),
-                    line.discountAmount(), line.netSalesAmount(), line.cogsAmount());
+                    line.discountAmount(), line.netSalesAmount(), line.cogsAmount(),
+                    line.discountType(), line.discountValue(), line.discountPercentage(),
+                    line.unitDiscountAmount(), line.finalUnitPrice());
 
             int after = line.product().quantityOnHand() - line.quantity();
             jdbcTemplate.update("""
@@ -224,8 +259,20 @@ public class SalesService {
                     line.unitCost(), line.cogsAmount().negate(), line.product().averageUnitCost(), saleId);
 
             responseLines.add(new SaleLineResponse(
-                    line.productId(), line.product().sku(), line.product().name(),
-                    line.quantity(), line.unitPrice(), line.lineTotal()
+                    line.productId(),
+                    line.product().sku(),
+                    line.product().name(),
+                    line.quantity(),
+                    line.unitPrice(),
+                    line.discountType(),
+                    line.discountValue(),
+                    line.discountPercentage(),
+                    line.unitDiscountAmount(),
+                    line.finalUnitPrice(),
+                    line.discountAmount(),
+                    line.netSalesAmount(),
+                    null,
+                    0
             ));
         }
 
@@ -318,7 +365,9 @@ public class SalesService {
         SaleResponse sale = sales.getFirst();
         List<SaleLineResponse> items = jdbcTemplate.query("""
                 SELECT si.id AS sale_item_id, si.product_id, si.sku, si.product_name,
-                       si.quantity, si.unit_price, si.line_total,
+                       si.quantity, si.unit_price, si.discount_type, si.discount_value,
+                       si.discount_percentage, si.unit_discount_amount, si.final_unit_price,
+                       si.discount_amount, si.net_sales_amount,
                        COALESCE(SUM(sri.quantity), 0) AS returned_quantity
                 FROM sale_items si
                 LEFT JOIN sales_return_items sri ON sri.sale_item_id = si.id
@@ -331,7 +380,13 @@ public class SalesService {
                 rs.getString("product_name"),
                 rs.getInt("quantity"),
                 rs.getBigDecimal("unit_price"),
-                rs.getBigDecimal("line_total"),
+                rs.getString("discount_type"),
+                rs.getBigDecimal("discount_value"),
+                rs.getBigDecimal("discount_percentage"),
+                rs.getBigDecimal("unit_discount_amount"),
+                rs.getBigDecimal("final_unit_price"),
+                rs.getBigDecimal("discount_amount"),
+                rs.getBigDecimal("net_sales_amount"),
                 rs.getLong("sale_item_id"),
                 rs.getInt("returned_quantity")
         ), id);
@@ -428,8 +483,10 @@ public class SalesService {
 
     private LockedProduct lockProduct(long id) {
         List<LockedProduct> rows = jdbcTemplate.query("""
-                SELECT p.id, p.name, p.sku, p.active, i.average_unit_cost, p.retail_price,
-                       p.wholesale_price, i.quantity_on_hand
+                SELECT p.id, p.name, p.sku, p.active, p.purchase_price, i.average_unit_cost,
+                       p.retail_price, p.retail_discount_type, p.retail_discount_value,
+                       p.wholesale_price, p.wholesale_discount_type, p.wholesale_discount_value,
+                       i.quantity_on_hand
                 FROM products p
                 JOIN inventory i ON i.product_id = p.id
                 WHERE p.id = ?
@@ -437,8 +494,15 @@ public class SalesService {
                 """,
                 (rs, rowNum) -> new LockedProduct(
                         rs.getLong("id"), rs.getString("name"), rs.getString("sku"),
-                        rs.getBoolean("active"), rs.getBigDecimal("average_unit_cost"),
-                        rs.getBigDecimal("retail_price"), rs.getBigDecimal("wholesale_price"),
+                        rs.getBoolean("active"),
+                        rs.getBigDecimal("purchase_price"),
+                        rs.getBigDecimal("average_unit_cost"),
+                        rs.getBigDecimal("retail_price"),
+                        rs.getString("retail_discount_type"),
+                        rs.getBigDecimal("retail_discount_value"),
+                        rs.getBigDecimal("wholesale_price"),
+                        rs.getString("wholesale_discount_type"),
+                        rs.getBigDecimal("wholesale_discount_value"),
                         rs.getInt("quantity_on_hand")
                 ), id);
         if (rows.isEmpty() || !rows.getFirst().active()) {
@@ -449,30 +513,6 @@ public class SalesService {
 
     private BigDecimal money(BigDecimal amount) {
         return amount.setScale(2, RoundingMode.HALF_UP);
-    }
-
-    private List<PreparedLine> allocateDiscount(
-            List<PreparedLine> lines, BigDecimal discount, BigDecimal subtotal
-    ) {
-        BigDecimal allocated = BigDecimal.ZERO.setScale(2);
-        List<PreparedLine> discountedLines = new ArrayList<>(lines.size());
-        for (int index = 0; index < lines.size(); index++) {
-            PreparedLine line = lines.get(index);
-            BigDecimal lineDiscount = index == lines.size() - 1
-                    ? discount.subtract(allocated)
-                    : subtotal.signum() == 0
-                        ? BigDecimal.ZERO.setScale(2)
-                        : discount.multiply(line.lineTotal()).divide(subtotal, 2, RoundingMode.HALF_UP)
-                            .min(discount.subtract(allocated))
-                            .min(line.lineTotal());
-            allocated = allocated.add(lineDiscount);
-            discountedLines.add(new PreparedLine(
-                    line.productId(), line.quantity(), line.product(), line.unitPrice(), line.lineTotal(),
-                    line.unitCost(), line.cogsAmount(), lineDiscount,
-                    line.lineTotal().subtract(lineDiscount).setScale(2, RoundingMode.HALF_UP)
-            ));
-        }
-        return discountedLines;
     }
 
     private static final RowMapper<SaleResponse> SALE_SUMMARY_MAPPER = (rs, rowNum) -> {
@@ -512,14 +552,18 @@ public class SalesService {
     }
 
     private record LockedProduct(
-            Long id, String name, String sku, boolean active, BigDecimal averageUnitCost,
-            BigDecimal retailPrice, BigDecimal wholesalePrice, int quantityOnHand
+            Long id, String name, String sku, boolean active, BigDecimal purchasePrice,
+            BigDecimal averageUnitCost, BigDecimal retailPrice, String retailDiscountType,
+            BigDecimal retailDiscountValue, BigDecimal wholesalePrice, String wholesaleDiscountType,
+            BigDecimal wholesaleDiscountValue, int quantityOnHand
     ) {
     }
 
     private record PreparedLine(
             Long productId, int quantity, LockedProduct product, BigDecimal unitPrice, BigDecimal lineTotal,
-            BigDecimal unitCost, BigDecimal cogsAmount, BigDecimal discountAmount, BigDecimal netSalesAmount
+            BigDecimal unitCost, BigDecimal cogsAmount, String discountType, BigDecimal discountValue,
+            BigDecimal discountPercentage, BigDecimal unitDiscountAmount, BigDecimal finalUnitPrice,
+            BigDecimal discountAmount, BigDecimal netSalesAmount
     ) {
     }
 

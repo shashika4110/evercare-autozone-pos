@@ -265,7 +265,9 @@ public class GuestAccountService {
         Object[] saleIds = sales.stream().map(SaleResponse::id).toArray();
         Map<Long, List<SaleLineResponse>> linesBySale = new HashMap<>();
         jdbcTemplate.query("""
-                SELECT sale_id, product_id, sku, product_name, quantity, unit_price, line_total
+                SELECT sale_id, product_id, sku, product_name, quantity, unit_price,
+                       discount_type, discount_value, discount_percentage,
+                       unit_discount_amount, final_unit_price, discount_amount, net_sales_amount
                 FROM sale_items
                 WHERE sale_id IN (%s)
                 ORDER BY id
@@ -277,7 +279,15 @@ public class GuestAccountService {
                     rs.getString("product_name"),
                     rs.getInt("quantity"),
                     rs.getBigDecimal("unit_price"),
-                    rs.getBigDecimal("line_total")
+                    rs.getString("discount_type"),
+                    rs.getBigDecimal("discount_value"),
+                    rs.getBigDecimal("discount_percentage"),
+                    rs.getBigDecimal("unit_discount_amount"),
+                    rs.getBigDecimal("final_unit_price"),
+                    rs.getBigDecimal("discount_amount"),
+                    rs.getBigDecimal("net_sales_amount"),
+                    null,
+                    0
             );
             linesBySale.computeIfAbsent(saleId, ignored -> new ArrayList<>()).add(item);
             return saleId;

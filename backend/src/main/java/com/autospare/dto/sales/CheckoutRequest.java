@@ -14,8 +14,21 @@ public record CheckoutRequest(
         Long customerId,
         @Size(max = 180) String customerName,
         @NotNull @Pattern(regexp = "RETAIL|WHOLESALE") String saleType,
-        @NotNull @PositiveOrZero BigDecimal discountAmount,
+        @PositiveOrZero BigDecimal discountAmount,
         @NotEmpty List<@Valid SaleItemRequest> items,
         @NotNull List<@Valid SalePaymentRequest> payments
 ) {
+    public CheckoutRequest {
+        discountAmount = discountAmount == null ? BigDecimal.ZERO : discountAmount;
+    }
+
+    public CheckoutRequest(
+            Long customerId,
+            String customerName,
+            String saleType,
+            List<SaleItemRequest> items,
+            List<SalePaymentRequest> payments
+    ) {
+        this(customerId, customerName, saleType, BigDecimal.ZERO, items, payments);
+    }
 }

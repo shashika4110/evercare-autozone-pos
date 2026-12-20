@@ -5,6 +5,13 @@ import BarcodeCameraScanner from './BarcodeCameraScanner.jsx'
 import { downloadInvoicePdf } from './invoicePdf.js'
 import { printInvoice } from './invoicePrint.js'
 import useHidBarcodeScanner from './useHidBarcodeScanner.js'
+import {
+  DISCOUNT_TYPES,
+  calculateDiscount,
+  formatLineDiscountDisplay,
+  formatRs,
+  round2,
+} from './discountUtils.js'
 
 const money = new Intl.NumberFormat('en-LK', {
   style: 'currency',
@@ -33,7 +40,6 @@ export default function PosPage({ token }) {
   const [customerId, setCustomerId] = useState('')
   const [saleType, setSaleType] = useState('RETAIL')
   const [cart, setCart] = useState([])
-  const [discount, setDiscount] = useState('0')
   const [payments, setPayments] = useState([{ method: 'CASH', amount: '' }])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -140,9 +146,38 @@ export default function PosPage({ token }) {
     }
   }, [customerId, guestIdentity, guestAccountVersion, request])
 
-  const subtotal = cart.reduce((total, row) => total + row.price * row.quantity, 0)
-  const discountAmount = Number(discount || 0)
-  const total = Math.max(0, subtotal - discountAmount)
+  const buildLinePricing = (product, targetSaleType, overrideType = null, overrideValue = null) => {
+    const isWholesale = targetSaleType === 'WHOLESALE'
+    const originalPrice = Number(isWholesale ? product.wholesalePrice : product.retailPrice)
+    const discountType = overrideType ?? (isWholesale
+      ? (product.wholesaleDiscountType || DISCOUNT_TYPES.PERCENTAGE)
+      : (product.retailDiscountType || DISCOUNT_TYPES.PERCENTAGE))
+    const discountValue = overrideValue ?? (isWholesale
+      ? (product.wholesaleDiscountValue ?? 0)
+      : (product.retailDiscountValue ?? 0))
+    const calc = calculateDiscount({
+      originalPrice,
+      discountType,
+      discountValue,
+      purchasePrice: product.purchasePrice,
+    })
+    return {
+      originalPrice: calc.originalPrice,
+      discountType: calc.discountType,
+      discountValueInput: String(discountValue),
+      discountValue: calc.discountValue,
+      discountAmount: calc.discountAmount,
+      equivalentPercentage: calc.equivalentPercentage,
+      finalPrice: calc.finalPrice,
+      isDiscountValid: calc.isValid,
+      discountWarning: calc.warning,
+    }
+  }
+
+  const subtotal = round2(cart.reduce((sum, row) => sum + row.originalPrice * row.quantity, 0))
+  const discountAmount = round2(cart.reduce((sum, row) => sum + row.discountAmount * row.quantity, 0))
+  const total = round2(Math.max(0, cart.reduce((sum, row) => sum + row.finalPrice * row.quantity, 0)))
+  const hasInvalidDiscountLine = cart.some((row) => !row.isDiscountValid)
   const enteredPaymentAmount = cart.length === 0
     ? 0
     : payments.reduce((sum, payment) => sum + Number(payment.amount || 0), 0)
@@ -185,12 +220,16 @@ export default function PosPage({ token }) {
       setError(message)
       return { ok: false, message }
     }
-    const price = Number(saleType === 'WHOLESALE' ? product.wholesalePrice : product.retailPrice)
+    const pricing = buildLinePricing(product, saleType)
+    if (!pricing.isDiscountValid) {
+      setError(pricing.discountWarning)
+      return { ok: false, message: pricing.discountWarning }
+    }
     const nextCart = existing
       ? current.map((row) => (row.id === product.id
           ? { ...row, quantity: row.quantity + 1, currentStock: available }
           : row))
-      : [...current, { ...product, price, quantity: 1, currentStock: available }]
+      : [...current, { ...product, ...pricing, quantity: 1, currentStock: available }]
     cartRef.current = nextCart
     setCart(nextCart)
     setError('')
@@ -260,10 +299,44 @@ export default function PosPage({ token }) {
     setSaleType(type)
     const nextCart = cartRef.current.map((row) => ({
       ...row,
-      price: Number(type === 'WHOLESALE' ? row.wholesalePrice : row.retailPrice),
+      ...buildLinePricing(row, type),
     }))
     cartRef.current = nextCart
     setCart(nextCart)
+    const invalidRow = nextCart.find((row) => !row.isDiscountValid)
+    setError(invalidRow ? invalidRow.discountWarning : '')
+  }
+
+  const updateLineDiscount = (productId, nextType, nextValueInput) => {
+    const nextCart = cartRef.current.map((row) => {
+      if (row.id !== productId) return row
+      const calc = calculateDiscount({
+        originalPrice: row.originalPrice,
+        discountType: nextType,
+        discountValue: nextValueInput,
+        purchasePrice: row.purchasePrice,
+      })
+      return {
+        ...row,
+        discountType: calc.discountType,
+        discountValueInput: nextValueInput,
+        discountValue: calc.discountValue,
+        discountAmount: calc.discountAmount,
+        equivalentPercentage: calc.equivalentPercentage,
+        finalPrice: calc.finalPrice,
+        isDiscountValid: calc.isValid,
+        discountWarning: calc.warning,
+      }
+    })
+    cartRef.current = nextCart
+    setCart(nextCart)
+    const updatedRow = nextCart.find((row) => row.id === productId)
+    if (updatedRow && !updatedRow.isDiscountValid) {
+      setError(updatedRow.discountWarning)
+    } else {
+      const otherInvalid = nextCart.find((row) => !row.isDiscountValid)
+      setError(otherInvalid ? otherInvalid.discountWarning : '')
+    }
   }
 
   const addPayment = () => setPayments((current) => [...current, { method: 'CARD', amount: '' }])
@@ -278,8 +351,9 @@ export default function PosPage({ token }) {
       setError('Add at least one product to the sale.')
       return
     }
-    if (!Number.isFinite(discountAmount) || discountAmount < 0 || discountAmount > subtotal) {
-      setError('Discount must be between zero and the sale subtotal.')
+    const invalidRow = cart.find((row) => !row.isDiscountValid)
+    if (invalidRow) {
+      setError(invalidRow.discountWarning)
       return
     }
     if (hasGuestIdentity && !guestAccount) {
@@ -309,8 +383,13 @@ export default function PosPage({ token }) {
           customerId: customerId ? Number(customerId) : null,
           customerName: customerId ? selectedCustomer.name : guestIdentity,
           saleType,
-          discountAmount,
-          items: cart.map((row) => ({ productId: row.id, quantity: row.quantity })),
+          discountAmount: 0,
+          items: cart.map((row) => ({
+            productId: row.id,
+            quantity: row.quantity,
+            discountType: row.discountType,
+            discountValue: row.discountValue,
+          })),
           payments: payments
             .filter((payment) => Number(payment.amount) > 0)
             .map((payment) => ({ method: payment.method, amount: Number(payment.amount) })),
@@ -325,7 +404,6 @@ export default function PosPage({ token }) {
       })
       cartRef.current = []
       setCart([])
-      setDiscount('0')
       setPayments([{ method: 'CASH', amount: '' }])
       setCustomerId('')
       setCustomerSearch('')
@@ -495,7 +573,24 @@ export default function PosPage({ token }) {
                   )}
                 </span>
                 <span className="pos-product-price">
-                  {money.format(Number(saleType === 'WHOLESALE' ? product.wholesalePrice : product.retailPrice))}
+                  <span>
+                    <strong>
+                      {formatRs(
+                        saleType === 'WHOLESALE'
+                          ? (product.finalWholesalePrice ?? product.wholesalePrice)
+                          : (product.finalRetailPrice ?? product.retailPrice),
+                      )}
+                    </strong>
+                    {Number(
+                      saleType === 'WHOLESALE'
+                        ? (product.wholesaleDiscountAmount || 0)
+                        : (product.retailDiscountAmount || 0),
+                    ) > 0 && (
+                      <small className="pos-product-orig">
+                        Orig: {formatRs(saleType === 'WHOLESALE' ? product.wholesalePrice : product.retailPrice)}
+                      </small>
+                    )}
+                  </span>
                   <Plus size={17} />
                 </span>
               </button>
@@ -649,23 +744,65 @@ export default function PosPage({ token }) {
 
           <div className="cart-lines">
             {cart.length === 0 ? <p className="cart-empty">Select products to add them to the sale.</p> : cart.map((row) => (
-              <article className="cart-line" key={row.id}>
-                <div className="cart-line-title"><strong>{row.name}</strong><button aria-label={`Remove ${row.name}`} onClick={() => removeProduct(row.id)}><Trash2 size={16} /></button></div>
+              <article className={`cart-line${!row.isDiscountValid ? ' invalid' : ''}`} key={row.id}>
+                <div className="cart-line-title">
+                  <strong>{row.name}</strong>
+                  <button aria-label={`Remove ${row.name}`} onClick={() => removeProduct(row.id)}><Trash2 size={16} /></button>
+                </div>
+                <div className="cart-line-pricing">
+                  <div className="cart-price-row">
+                    <span>Original Price:</span>
+                    <span>{formatRs(row.originalPrice)}</span>
+                  </div>
+                  <div className="cart-price-row discount">
+                    <span>Discount:</span>
+                    <span>{formatLineDiscountDisplay(row.equivalentPercentage, row.discountAmount)}</span>
+                  </div>
+                  <div className="cart-price-row final">
+                    <span>Final Price:</span>
+                    <strong>{formatRs(row.finalPrice)}</strong>
+                  </div>
+                </div>
+                <div className="cart-discount-editor">
+                  <select
+                    aria-label={`Discount type for ${row.name}`}
+                    value={row.discountType}
+                    onChange={(event) => updateLineDiscount(row.id, event.target.value, row.discountValueInput)}
+                  >
+                    <option value={DISCOUNT_TYPES.PERCENTAGE}>%</option>
+                    <option value={DISCOUNT_TYPES.FIXED_AMOUNT}>LKR</option>
+                  </select>
+                  <input
+                    aria-label={`Discount value for ${row.name}`}
+                    type="number"
+                    min="0"
+                    max={row.discountType === DISCOUNT_TYPES.PERCENTAGE ? '100' : undefined}
+                    step="0.01"
+                    value={row.discountValueInput}
+                    onChange={(event) => updateLineDiscount(row.id, row.discountType, event.target.value)}
+                  />
+                </div>
+                {!row.isDiscountValid && (
+                  <div className="discount-warning">
+                    <AlertCircle size={14} />
+                    <span>{row.discountWarning}</span>
+                  </div>
+                )}
                 <div className="cart-line-bottom">
                   <div className="quantity-stepper">
                     <button aria-label="Decrease quantity" onClick={() => updateQuantity(row.id, row.quantity - 1)}><Minus size={14} /></button>
                     <span>{row.quantity}</span>
                     <button aria-label="Increase quantity" disabled={row.quantity >= row.currentStock} onClick={() => updateQuantity(row.id, row.quantity + 1)}><Plus size={14} /></button>
                   </div>
-                  <span>{money.format(row.price * row.quantity)}</span>
+                  <strong>Line Total: {formatRs(row.finalPrice * row.quantity)}</strong>
                 </div>
               </article>
             ))}
           </div>
 
-          <div className="pos-discount-row">
-            <label className="pos-label">Discount (LKR)<input type="number" min="0" step="0.01" value={discount} onChange={(event) => setDiscount(event.target.value)} /></label>
-            <div><span>Subtotal</span><strong>{money.format(subtotal)}</strong></div>
+          <div className="pos-discount-summary">
+            <div className="pos-balance-row"><span>Original Subtotal</span><strong>{formatRs(subtotal)}</strong></div>
+            <div className="pos-balance-row"><span>Total Discount</span><strong>- {formatRs(discountAmount)}</strong></div>
           </div>
 
           {cart.length > 0 && (
@@ -713,14 +850,16 @@ export default function PosPage({ token }) {
           {cart.length === 0 && selectedCustomer && previousOutstanding > 0 && (
             <p className="credit-warning">To pay a saved customer’s previous invoice, open View purchases and account history.</p>
           )}
-          <button className="primary-button checkout-button" disabled={saving || cart.length === 0 || (hasGuestIdentity && !guestAccount)} onClick={checkout}>
+          <button className="primary-button checkout-button" disabled={saving || cart.length === 0 || hasInvalidDiscountLine || (hasGuestIdentity && !guestAccount)} onClick={checkout}>
             {saving
               ? 'Completing sale...'
               : cart.length === 0
                 ? 'Add products to complete sale'
-                : hasGuestIdentity && !guestAccount
-                  ? guestAccountError ? 'Guest balance unavailable' : 'Checking guest balance...'
-                  : 'Complete sale'}
+                : hasInvalidDiscountLine
+                  ? 'Fix invalid line discount'
+                  : hasGuestIdentity && !guestAccount
+                    ? guestAccountError ? 'Guest balance unavailable' : 'Checking guest balance...'
+                    : 'Complete sale'}
           </button>
         </section>
       </div>
@@ -758,7 +897,17 @@ export default function PosPage({ token }) {
               )}
             </div>
             <div className="receipt-lines">
-              {receipt.items.map((item) => <div key={item.productId}><span>{item.quantity} × {item.productName}</span><strong>{money.format(item.lineTotal)}</strong></div>)}
+              {receipt.items.map((item) => (
+                <div key={item.productId} className="receipt-line-item">
+                  <div>
+                    <div>{item.quantity} × {item.productName}</div>
+                    <small className="receipt-line-sub">
+                      Orig: {formatRs(item.unitPrice)} · Disc: {formatLineDiscountDisplay(item.discountPercentage ?? 0, item.unitDiscountAmount ?? 0)} · Final: {formatRs(item.finalUnitPrice ?? item.unitPrice)}
+                    </small>
+                  </div>
+                  <strong>{formatRs(item.lineTotal)}</strong>
+                </div>
+              ))}
             </div>
             <div className="modal-actions">
               <button className="secondary-button" onClick={async () => {
