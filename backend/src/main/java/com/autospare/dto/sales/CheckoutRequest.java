@@ -13,6 +13,7 @@ import java.util.List;
 public record CheckoutRequest(
         Long customerId,
         @Size(max = 180) String customerName,
+        @Size(max = 50) String customerPhone,
         @NotNull @Pattern(regexp = "RETAIL|WHOLESALE") String saleType,
         @PositiveOrZero BigDecimal discountAmount,
         @NotEmpty List<@Valid SaleItemRequest> items,
@@ -26,9 +27,20 @@ public record CheckoutRequest(
             Long customerId,
             String customerName,
             String saleType,
+            BigDecimal discountAmount,
             List<SaleItemRequest> items,
             List<SalePaymentRequest> payments
     ) {
-        this(customerId, customerName, saleType, BigDecimal.ZERO, items, payments);
+        this(customerId, customerName, null, saleType, discountAmount, items, payments);
+    }
+
+    public CheckoutRequest(
+            Long customerId,
+            String customerName,
+            String saleType,
+            List<SaleItemRequest> items,
+            List<SalePaymentRequest> payments
+    ) {
+        this(customerId, customerName, null, saleType, BigDecimal.ZERO, items, payments);
     }
 }

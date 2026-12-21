@@ -43,6 +43,11 @@ public class SalesService {
 
     @Transactional
     public SaleResponse checkout(CheckoutRequest request) {
+        return checkout(request, null);
+    }
+
+    @Transactional
+    public SaleResponse checkout(CheckoutRequest request, String createdByUsername) {
         if (request.discountAmount() != null && request.discountAmount().signum() > 0) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -184,7 +189,17 @@ public class SalesService {
                             "Enter the guest customer's name or phone number to record a credit balance"
                     );
                 }
-            } else {
+                customer = findOrCreateCreditCustomer(
+                        invoiceCustomerName,
+                        request.customerPhone(),
+                        request.saleType(),
+                        outstanding
+                );
+                if (customer != null) {
+                    invoiceCustomerName = customer.name();
+                }
+            }
+            if (customer != null) {
                 BigDecimal newBalance = customer.outstandingBalance().add(outstanding);
                 if (newBalance.compareTo(customer.creditLimit()) > 0) {
                     throw new ResponseStatusException(
@@ -215,17 +230,19 @@ public class SalesService {
                 .max(BigDecimal.ZERO)
                 .setScale(2, RoundingMode.HALF_UP);
 
+        Long resolvedCustomerId = customer != null ? customer.id() : request.customerId();
+        Long createdByUserId = resolveUserId(createdByUsername);
         Long saleId = jdbcTemplate.queryForObject("""
                 INSERT INTO sales
                     (invoice_no, customer_id, customer_name, sale_type, subtotal, discount_amount,
                      total_amount, paid_amount, outstanding_amount, credit_amount,
-                     previous_balance, previous_arrears_paid, total_payment_received)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     previous_balance, previous_arrears_paid, total_payment_received, created_by_user_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 RETURNING id
                 """, Long.class,
-                invoiceNo, request.customerId(), invoiceCustomerName, request.saleType(),
+                invoiceNo, resolvedCustomerId, invoiceCustomerName, request.saleType(),
                 subtotal, discount, total, paid, outstanding, outstanding,
-                previousBalance, previousArrearsPaid, totalPaymentReceived);
+                previousBalance, previousArrearsPaid, totalPaymentReceived, createdByUserId);
         if (saleId == null) {
             throw new IllegalStateException("Could not save sale");
         }
@@ -320,7 +337,7 @@ public class SalesService {
             jdbcTemplate.update("""
                     INSERT INTO payments (sale_id, customer_id, amount, method)
                     VALUES (?, ?, ?, ?)
-                    """, saleId, request.customerId(), money(payment.amount()), payment.method());
+                    """, saleId, resolvedCustomerId, money(payment.amount()), payment.method());
         }
 
         if (syncEventService != null) {
@@ -328,9 +345,10 @@ public class SalesService {
         }
 
         return new SaleResponse(
-                saleId, invoiceNo, request.customerId(), invoiceCustomerName, request.saleType(),
+                saleId, invoiceNo, resolvedCustomerId, invoiceCustomerName, request.saleType(),
                 subtotal, discount, total, paid, outstanding, OffsetDateTime.now(SHOP_ZONE), responseLines,
-                previousBalance, previousArrearsPaid, totalPaymentReceived, totalBalanceAfter
+                previousBalance, previousArrearsPaid, totalPaymentReceived, totalBalanceAfter,
+                customer == null ? null : customer.phone()
         );
     }
 
@@ -339,6 +357,7 @@ public class SalesService {
         return jdbcTemplate.query("""
                 SELECT s.id, s.invoice_no, s.customer_id,
                        COALESCE(s.customer_name, c.name, 'Walk-in customer') AS customer_name,
+                       c.phone AS customer_phone,
                        s.sale_type, s.subtotal, s.discount_amount, s.total_amount,
                        s.paid_amount, s.outstanding_amount, s.created_at,
                        s.previous_balance, s.previous_arrears_paid, s.total_payment_received
@@ -352,6 +371,7 @@ public class SalesService {
         List<SaleResponse> sales = jdbcTemplate.query("""
                 SELECT s.id, s.invoice_no, s.customer_id,
                        COALESCE(s.customer_name, c.name, 'Walk-in customer') AS customer_name,
+                       c.phone AS customer_phone,
                        s.sale_type, s.subtotal, s.discount_amount, s.total_amount,
                        s.paid_amount, s.outstanding_amount, s.created_at,
                        s.previous_balance, s.previous_arrears_paid, s.total_payment_received
@@ -414,7 +434,8 @@ public class SalesService {
                 sale.id(), sale.invoiceNo(), sale.customerId(), sale.customerName(), sale.saleType(),
                 sale.subtotal(), sale.discountAmount(), sale.totalAmount(), sale.paidAmount(),
                 sale.outstandingAmount(), sale.createdAt(), items,
-                previousBalance, previousArrearsPaid, totalPaymentReceived, totalBalanceAfter
+                previousBalance, previousArrearsPaid, totalPaymentReceived, totalBalanceAfter,
+                sale.customerPhone()
         );
     }
 
@@ -450,13 +471,80 @@ public class SalesService {
         return value.equalsIgnoreCase("Guest Customer") || value.equalsIgnoreCase("Walk-in customer");
     }
 
+    private CustomerBalance findOrCreateCreditCustomer(
+            String rawName,
+            String rawPhone,
+            String saleType,
+            BigDecimal outstanding
+    ) {
+        String cleanPhone = rawPhone == null || rawPhone.isBlank() ? null : rawPhone.trim();
+        if (cleanPhone == null && GuestCustomerIdentity.from(rawName).phone()) {
+            cleanPhone = rawName.trim();
+        }
+        String phoneDigits = cleanPhone == null ? "" : cleanPhone.replaceAll("[^0-9]+", "");
+
+        List<CustomerBalance> existing = !phoneDigits.isEmpty()
+                ? jdbcTemplate.query("""
+                        SELECT id, name, phone, active, credit_limit, outstanding_balance
+                        FROM customers
+                        WHERE regexp_replace(COALESCE(phone, ''), '[^0-9]+', '', 'g') = ?
+                        LIMIT 1
+                        FOR UPDATE
+                        """,
+                        (rs, rowNum) -> new CustomerBalance(
+                                rs.getLong("id"), rs.getString("name"), rs.getString("phone"),
+                                rs.getBoolean("active"), rs.getBigDecimal("credit_limit"),
+                                rs.getBigDecimal("outstanding_balance")
+                        ), phoneDigits)
+                : jdbcTemplate.query("""
+                        SELECT id, name, phone, active, credit_limit, outstanding_balance
+                        FROM customers
+                        WHERE lower(trim(name)) = lower(trim(?))
+                        LIMIT 1
+                        FOR UPDATE
+                        """,
+                        (rs, rowNum) -> new CustomerBalance(
+                                rs.getLong("id"), rs.getString("name"), rs.getString("phone"),
+                                rs.getBoolean("active"), rs.getBigDecimal("credit_limit"),
+                                rs.getBigDecimal("outstanding_balance")
+                        ), rawName);
+
+        if (!existing.isEmpty()) {
+            CustomerBalance found = existing.getFirst();
+            if (!found.active()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Active customer not found");
+            }
+            return found;
+        }
+
+        BigDecimal creditLimit = outstanding.max(new BigDecimal("100000.00")).setScale(2, RoundingMode.HALF_UP);
+        Long newId = jdbcTemplate.queryForObject("""
+                INSERT INTO customers
+                    (name, phone, customer_type, credit_limit, opening_balance, outstanding_balance)
+                VALUES (?, ?, ?, ?, 0, 0)
+                RETURNING id
+                """, Long.class, rawName.trim(), cleanPhone, saleType, creditLimit);
+        if (newId == null) {
+            return null;
+        }
+        return new CustomerBalance(
+                newId,
+                rawName.trim(),
+                cleanPhone,
+                true,
+                creditLimit,
+                BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
+        );
+    }
+
     private CustomerBalance lockCustomer(long id) {
         List<CustomerBalance> rows = jdbcTemplate.query("""
-                SELECT id, name, active, credit_limit, outstanding_balance
+                SELECT id, name, phone, active, credit_limit, outstanding_balance
                 FROM customers WHERE id = ? FOR UPDATE
                 """,
                 (rs, rowNum) -> new CustomerBalance(
-                        rs.getLong("id"), rs.getString("name"), rs.getBoolean("active"),
+                        rs.getLong("id"), rs.getString("name"), rs.getString("phone"),
+                        rs.getBoolean("active"),
                         rs.getBigDecimal("credit_limit"), rs.getBigDecimal("outstanding_balance")
                 ), id);
         if (rows.isEmpty() || !rows.getFirst().active()) {
@@ -511,6 +599,18 @@ public class SalesService {
         return rows.getFirst();
     }
 
+    private Long resolveUserId(String username) {
+        if (username == null || username.isBlank()) {
+            return null;
+        }
+        List<Long> ids = jdbcTemplate.query(
+                "SELECT id FROM users WHERE lower(username) = lower(?) LIMIT 1",
+                (rs, rowNum) -> rs.getLong("id"),
+                username.trim()
+        );
+        return ids.isEmpty() ? null : ids.getFirst();
+    }
+
     private BigDecimal money(BigDecimal amount) {
         return amount.setScale(2, RoundingMode.HALF_UP);
     }
@@ -542,12 +642,13 @@ public class SalesService {
                 previousBalance,
                 previousArrearsPaid,
                 totalPaymentReceived,
-                totalBalanceAfter
+                totalBalanceAfter,
+                rs.getString("customer_phone")
         );
     };
 
     private record CustomerBalance(
-            Long id, String name, boolean active, BigDecimal creditLimit, BigDecimal outstandingBalance
+            Long id, String name, String phone, boolean active, BigDecimal creditLimit, BigDecimal outstandingBalance
     ) {
     }
 

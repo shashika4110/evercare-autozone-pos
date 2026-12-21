@@ -3,6 +3,22 @@ import { formatLineDiscountDisplay, formatRs } from './discountUtils.js'
 
 const money = (value) => formatRs(value)
 
+const METHOD_LABELS = {
+  CASH: 'Cash',
+  CARD: 'Card',
+  BANK_TRANSFER: 'Bank Transfer',
+}
+
+function formatPaymentMethods(invoice) {
+  const methods = Array.isArray(invoice.paymentMethods)
+    ? [...new Set(invoice.paymentMethods.filter(Boolean))]
+    : invoice.paymentMethod
+      ? [invoice.paymentMethod]
+      : []
+  if (methods.length === 0) return ''
+  return methods.map((m) => METHOD_LABELS[m] || m).join(', ')
+}
+
 export async function downloadInvoicePdf(invoice) {
   const { jsPDF } = await import('jspdf')
   const pdf = new jsPDF()
@@ -123,26 +139,35 @@ export async function downloadInvoicePdf(invoice) {
     invoice.totalBalanceAfter ?? Math.max(0, previousBalance - previousArrearsPaid + outstandingAmount),
   )
   const hasPreviousBalance = previousBalance > 0 || previousArrearsPaid > 0
+  const totalDue = hasPreviousBalance ? (totalAmount + previousBalance) : totalAmount
+  const customerPaid = Number(invoice.customerPaidAmount ?? totalPaymentReceived)
+  const changeReturned = Number(
+    invoice.changeReturned ?? Math.max(0, customerPaid - totalDue),
+  )
+  const methodLabel = formatPaymentMethods(invoice)
+  const customerPaidLabel = methodLabel ? `Customer Paid (${methodLabel})` : 'Customer Paid'
 
   const totals = hasPreviousBalance
     ? [
         ['Subtotal', invoice.subtotal, false],
         ['Discount', invoice.discountAmount, false],
-        ['Invoice total', totalAmount, false],
+        ['Invoice Total', totalAmount, false],
         ['Previous balance', previousBalance, false],
         ['Total due (all balance)', totalAmount + previousBalance, true],
         ['Paid (this invoice)', paidAmount, false],
         ...(previousArrearsPaid > 0 ? [['Previous balance paid', previousArrearsPaid, false]] : []),
-        ['Total received', totalPaymentReceived, true],
-        ['This invoice balance', outstandingAmount, false],
+        [customerPaidLabel, customerPaid, true],
+        ['Balance Due (this invoice)', outstandingAmount, false],
         ['Total remaining balance', totalBalanceAfter, true],
+        ['Change Returned', changeReturned, true],
       ]
     : [
         ['Subtotal', invoice.subtotal, false],
         ['Discount', invoice.discountAmount, false],
-        ['Total', totalAmount, true],
-        ['Paid', paidAmount, false],
-        ['Outstanding', outstandingAmount, false],
+        ['Invoice Total', totalAmount, true],
+        [customerPaidLabel, customerPaid, false],
+        ['Balance Due', outstandingAmount, false],
+        ['Change Returned', changeReturned, true],
       ]
 
   for (const [label, amount, bold] of totals) {

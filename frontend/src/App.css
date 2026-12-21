@@ -3322,3 +3322,101 @@
     grid-template-columns: 1fr;
   }
 }
+
+
+/* Advanced Customer Credit Reports */
+.report-type-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.report-tab {
+  padding: 8px 14px;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #334155;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.report-tab.active {
+  background: #d92632;
+  border-color: #d92632;
+  color: #ffffff;
+}
+
+.report-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 14px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+}
+
+.report-filter-field {
+  display: grid;
+  gap: 5px;
+  min-width: 155px;
+  flex: 1 1 155px;
+}
+
+.report-filter-field.wide {
+  flex: 2 1 260px;
+}
+
+.report-filter-field > span {
+  font-size: 12px;
+  font-weight: 600;
+  color: #475569;
+}
+
+.report-filter-field input,
+.report-filter-field select {
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  font-size: 13.5px;
+}
+
+.report-filter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.report-total-row td {
+  background: #f8fafc;
+  border-top: 2px solid #cbd5e1;
+}
+
+.payment-history-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.payment-history-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.payment-history-list small {
+  color: #64748b;
+}
+
+.aging-nowrap {
+  white-space: nowrap;
+}

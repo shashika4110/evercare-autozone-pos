@@ -310,6 +310,20 @@ export default function ProductsPage({ token, prefillBarcode, onPrefillConsumed 
       : [...current, productId])
   }
 
+  const selectableProductIds = products
+    .filter((product) => Boolean(product.barcode))
+    .map((product) => product.id)
+  const allSelectableSelected = selectableProductIds.length > 0
+    && selectableProductIds.every((id) => selectedIds.includes(id))
+
+  const toggleSelectAll = () => {
+    if (allSelectableSelected) {
+      setSelectedIds((current) => current.filter((id) => !selectableProductIds.includes(id)))
+    } else {
+      setSelectedIds((current) => Array.from(new Set([...current, ...selectableProductIds])))
+    }
+  }
+
   const deactivateProduct = async (product) => {
     if (!window.confirm(`Deactivate ${product.name}? It will no longer appear in active product searches.`)) return
     setError('')
@@ -397,6 +411,14 @@ export default function ProductsPage({ token, prefillBarcode, onPrefillConsumed 
         <button
           type="button"
           className="secondary-button"
+          disabled={selectableProductIds.length === 0}
+          onClick={toggleSelectAll}
+        >
+          {allSelectableSelected ? 'Deselect all' : 'Select all'}
+        </button>
+        <button
+          type="button"
+          className="secondary-button"
           disabled={selectedIds.length === 0}
           onClick={() => printProductLabels(products.filter((product) => selectedIds.includes(product.id)), labelCopies)}
         >
@@ -408,7 +430,15 @@ export default function ProductsPage({ token, prefillBarcode, onPrefillConsumed 
         <table className="catalog-table">
           <thead>
             <tr>
-              <th aria-label="Select" /><th>Product</th><th>SKU / Barcode</th><th>Category</th>
+              <th>
+                <input
+                  type="checkbox"
+                  checked={allSelectableSelected}
+                  disabled={selectableProductIds.length === 0}
+                  aria-label="Select all products for label printing"
+                  onChange={toggleSelectAll}
+                />
+              </th><th>Product</th><th>SKU / Barcode</th><th>Category</th>
               <th>Retail price</th><th>In stock</th><th>Status</th><th aria-label="Actions" />
             </tr>
           </thead>

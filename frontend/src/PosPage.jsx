@@ -38,6 +38,7 @@ export default function PosPage({ token }) {
   const [vehicleFilters, setVehicleFilters] = useState({ make: '', model: '', year: '', engineType: '' })
   const [customerSearch, setCustomerSearch] = useState('')
   const [customerId, setCustomerId] = useState('')
+  const [newCustomerPhone, setNewCustomerPhone] = useState('')
   const [saleType, setSaleType] = useState('RETAIL')
   const [cart, setCart] = useState([])
   const [payments, setPayments] = useState([{ method: 'CASH', amount: '' }])
@@ -210,15 +211,20 @@ export default function PosPage({ token }) {
     : Number(guestAccount?.outstandingBalance || 0)
   const totalIncludingArrears = previousOutstanding + total
   const hasGuestIdentity = !selectedCustomer && guestIdentity.length >= 3 && !isGenericGuestIdentity(guestIdentity)
+  const hasRegisteredArrears = Boolean(selectedCustomer && previousOutstanding > 0)
+  const paymentLimit = (hasGuestIdentity || hasRegisteredArrears) ? totalIncludingArrears : total
   const guestArrearsPaid = hasGuestIdentity ? Math.min(enteredPaymentAmount, previousOutstanding) : 0
+  const registeredArrearsPaid = hasRegisteredArrears
+    ? Math.min(Math.max(0, round2(enteredPaymentAmount - total)), previousOutstanding)
+    : 0
+  const arrearsPaidPreview = hasGuestIdentity ? guestArrearsPaid : registeredArrearsPaid
   const paid = hasGuestIdentity
     ? Math.min(total, Math.max(0, enteredPaymentAmount - previousOutstanding))
-    : enteredPaymentAmount
+    : Math.min(total, enteredPaymentAmount)
+  const changeReturned = Math.max(0, round2(enteredPaymentAmount - paymentLimit))
   const outstanding = Math.max(0, total - paid)
-  const remainingPreviousOutstanding = Math.max(0, previousOutstanding - guestArrearsPaid)
-  const outstandingAfterSale = hasGuestIdentity
-    ? remainingPreviousOutstanding + outstanding
-    : previousOutstanding + outstanding
+  const remainingPreviousOutstanding = Math.max(0, round2(previousOutstanding - arrearsPaidPreview))
+  const outstandingAfterSale = round2(remainingPreviousOutstanding + outstanding)
   const hasGuestArrears = hasGuestIdentity && previousOutstanding > 0
   const exceedsCredit = selectedCustomer
     ? Number(selectedCustomer.outstandingBalance) + outstanding > Number(selectedCustomer.creditLimit)
@@ -384,10 +390,17 @@ export default function PosPage({ token }) {
       setError(guestAccountError || 'Wait for the guest’s previous balance to load before completing this sale.')
       return
     }
-    const paymentLimit = hasGuestIdentity ? totalIncludingArrears : total
-    if (enteredPaymentAmount > paymentLimit) {
-      setError('Payment amounts cannot exceed the sale total and applicable previous arrears.')
-      return
+    const checkoutPaymentCap = hasGuestIdentity ? totalIncludingArrears : total
+    let remainingForCheckout = round2(checkoutPaymentCap)
+    const appliedPayments = []
+    for (const payment of payments) {
+      const amt = round2(Number(payment.amount || 0))
+      if (amt <= 0 || remainingForCheckout <= 0) continue
+      const applied = round2(Math.min(amt, remainingForCheckout))
+      if (applied > 0) {
+        appliedPayments.push({ method: payment.method, amount: applied })
+        remainingForCheckout = round2(remainingForCheckout - applied)
+      }
     }
     if (outstanding > 0 && !selectedCustomer
       && (guestIdentity.length < 3 || isGenericGuestIdentity(guestIdentity))) {
@@ -406,6 +419,7 @@ export default function PosPage({ token }) {
         body: JSON.stringify({
           customerId: customerId ? Number(customerId) : null,
           customerName: customerId ? selectedCustomer.name : guestIdentity,
+          customerPhone: customerId ? (selectedCustomer.phone || null) : (newCustomerPhone.trim() || null),
           saleType,
           discountAmount: 0,
           items: cart.map((row) => ({
@@ -414,23 +428,60 @@ export default function PosPage({ token }) {
             discountType: row.discountType,
             discountValue: row.discountValue,
           })),
-          payments: payments
-            .filter((payment) => Number(payment.amount) > 0)
-            .map((payment) => ({ method: payment.method, amount: Number(payment.amount) })),
+          payments: appliedPayments,
         }),
       })
+      let actualRegisteredArrearsPaid = 0
+      let actualBalanceAfter = outstandingAfterSale
+      if (hasRegisteredArrears && registeredArrearsPaid > 0 && selectedCustomerInvoices.length > 0) {
+        let remainingArrears = round2(registeredArrearsPaid)
+        const primaryMethod = payments.find((p) => Number(p.amount) > 0)?.method || 'CASH'
+        for (const inv of selectedCustomerInvoices) {
+          if (remainingArrears <= 0) break
+          const due = round2(Number(inv.outstandingAmount || 0))
+          if (due <= 0) continue
+          const apply = round2(Math.min(remainingArrears, due))
+          const payRes = await request(`/api/customers/${selectedCustomer.id}/payments`, {
+            method: 'POST',
+            body: JSON.stringify({
+              saleId: inv.id,
+              amount: apply,
+              method: primaryMethod,
+              notes: `Arrears paid with invoice ${sale.invoiceNo}`,
+            }),
+          })
+          actualRegisteredArrearsPaid = round2(actualRegisteredArrearsPaid + apply)
+          actualBalanceAfter = round2(Number(payRes.customerOutstanding) + Number(sale.outstandingAmount || 0))
+          remainingArrears = round2(remainingArrears - apply)
+        }
+      }
+      const paymentMethods = payments
+        .filter((payment) => Number(payment.amount) > 0)
+        .map((payment) => payment.method)
+      const totalArrearsPaid = hasGuestIdentity
+        ? (sale.previousArrearsPaid ?? guestArrearsPaid)
+        : actualRegisteredArrearsPaid
       setReceipt({
         ...sale,
+        customerPhone: sale.customerPhone ?? selectedCustomer?.phone ?? newCustomerPhone.trim(),
         previousBalance: sale.previousBalance ?? previousOutstanding,
-        previousArrearsPaid: sale.previousArrearsPaid ?? guestArrearsPaid,
-        totalPaymentReceived: sale.totalPaymentReceived ?? enteredPaymentAmount,
-        totalBalanceAfter: sale.totalBalanceAfter ?? outstandingAfterSale,
+        previousArrearsPaid: totalArrearsPaid,
+        totalPaymentReceived: hasGuestIdentity
+          ? (sale.totalPaymentReceived ?? Math.min(enteredPaymentAmount, paymentLimit))
+          : round2(Number(sale.paidAmount || 0) + totalArrearsPaid),
+        customerPaidAmount: round2(enteredPaymentAmount),
+        paymentMethods,
+        changeReturned,
+        totalBalanceAfter: hasGuestIdentity
+          ? (sale.totalBalanceAfter ?? outstandingAfterSale)
+          : actualBalanceAfter,
       })
       cartRef.current = []
       setCart([])
       setPayments([{ method: 'CASH', amount: '' }])
       setCustomerId('')
       setCustomerSearch('')
+      setNewCustomerPhone('')
       setGuestAccount(null)
       setGuestAccountLoading(false)
       setGuestAccountError('')
@@ -506,10 +557,13 @@ export default function PosPage({ token }) {
         const updatedInvoice = await request(`/api/sales/${lastAllocation.saleId}`)
         setReceipt({
           ...updatedInvoice,
+          customerPhone: updatedInvoice.customerPhone ?? selectedCustomer?.phone ?? '',
           paymentDate: new Date().toISOString(),
           previousBalance: previousOutstanding,
           previousArrearsPaid: amount,
           totalPaymentReceived: amount,
+          customerPaidAmount: amount,
+          paymentMethods: [arrearsPaymentMethod],
           totalBalanceAfter: Number(result.outstandingBalance),
         })
       }
@@ -571,10 +625,13 @@ export default function PosPage({ token }) {
         const updatedInvoice = await request(`/api/sales/${lastPaidSaleId}`)
         setReceipt({
           ...updatedInvoice,
+          customerPhone: updatedInvoice.customerPhone ?? selectedCustomer?.phone ?? '',
           paymentDate: new Date().toISOString(),
           previousBalance: previousOutstanding,
           previousArrearsPaid: amount,
           totalPaymentReceived: amount,
+          customerPaidAmount: amount,
+          paymentMethods: [arrearsPaymentMethod],
           totalBalanceAfter: latestOutstanding,
         })
       }
@@ -716,6 +773,9 @@ export default function PosPage({ token }) {
                 )
               setCustomerSearch(explicitId && matched ? matched.name : value)
               setCustomerId(matched ? String(matched.id) : '')
+              if (matched) {
+                setNewCustomerPhone('')
+              }
               if (matched?.customerType && matched.customerType !== saleType) {
                 changeSaleType(matched.customerType)
               }
@@ -739,11 +799,39 @@ export default function PosPage({ token }) {
           <button type="button" className="text-button guest-customer-button" onClick={() => {
             setCustomerSearch('Guest Customer')
             setCustomerId('')
+            setNewCustomerPhone('')
             setGuestAccount(null)
             setGuestAccountLoading(false)
             setGuestAccountError('')
             setArrearsPaymentAmount('')
           }}>Use Guest Customer</button>
+          {!selectedCustomer && guestIdentity.length >= 2 && !isGenericGuestIdentity(guestIdentity) && (
+            <label className="pos-label">
+              Customer phone (for new credit customer)
+              <input
+                type="tel"
+                maxLength="50"
+                value={newCustomerPhone}
+                onChange={(event) => {
+                  const val = event.target.value
+                  setNewCustomerPhone(val)
+                  const digits = phoneDigits(val)
+                  if (digits.length >= 7) {
+                    const matchedByPhone = customers.find((c) => phoneDigits(c.phone || '') === digits)
+                    if (matchedByPhone) {
+                      setCustomerId(String(matchedByPhone.id))
+                      setCustomerSearch(matchedByPhone.name)
+                      setNewCustomerPhone('')
+                      if (matchedByPhone.customerType && matchedByPhone.customerType !== saleType) {
+                        changeSaleType(matchedByPhone.customerType)
+                      }
+                    }
+                  }
+                }}
+                placeholder="e.g. 0771234567 (auto-registers on credit sale)"
+              />
+            </label>
+          )}
           {selectedCustomer && (
             <div className={Number(selectedCustomer.outstandingBalance) > 0 ? 'pos-customer-account due' : 'pos-customer-account'}>
               {Number(selectedCustomer.outstandingBalance) > 0 && (
@@ -918,10 +1006,10 @@ export default function PosPage({ token }) {
             <div className="pos-payments">
               <div className="pos-section-title"><strong>{hasGuestArrears ? 'Payment for arrears + this sale' : 'Payments for this sale'}</strong><button type="button" className="text-button" onClick={addPayment}>+ Split payment</button></div>
               {hasGuestArrears && <small className="payment-scope-note">Enter one combined payment up to {money.format(totalIncludingArrears)}. It covers oldest arrears first, then the current sale.</small>}
-              {!hasGuestArrears && previousOutstanding > 0 && <small className="payment-scope-note">These payments apply only to this new sale. Use View purchases and account history to pay earlier invoices.</small>}
+              {!hasGuestArrears && previousOutstanding > 0 && <small className="payment-scope-note">Payments cover this sale first; any amount above {money.format(total)} automatically pays previous arrears up to {money.format(totalIncludingArrears)}.</small>}
               {payments.map((payment, index) => (
                 <div className={payments.length > 1 ? 'payment-row' : 'payment-row single'} key={`payment-${index}`}>
-                  <input type="number" min="0" max={hasGuestArrears ? totalIncludingArrears : total} step="0.01" placeholder="Amount" value={payment.amount} onChange={(event) => updatePayment(index, 'amount', event.target.value)} />
+                  <input type="number" min="0" step="0.01" placeholder="Amount" value={payment.amount} onChange={(event) => updatePayment(index, 'amount', event.target.value)} />
                   <select value={payment.method} onChange={(event) => updatePayment(index, 'method', event.target.value)}>
                     <option value="CASH">Cash</option><option value="CARD">Card</option><option value="BANK_TRANSFER">Bank transfer</option>
                   </select>
@@ -933,13 +1021,14 @@ export default function PosPage({ token }) {
 
           <div className="pos-total-row"><span>Total</span><strong>{money.format(total)}</strong></div>
           <div className="pos-balance-row"><span>Paid toward this sale · Outstanding</span><strong>{money.format(paid)} · {money.format(outstanding)}</strong></div>
+          <div className="pos-balance-row"><span>Change Returned</span><strong>{formatRs(changeReturned)}</strong></div>
           {previousOutstanding > 0 && (
             <>
               <div className="pos-balance-row"><span>Previous outstanding</span><strong>{money.format(previousOutstanding)}</strong></div>
-              {hasGuestIdentity && enteredPaymentAmount > 0 && (
+              {(hasGuestIdentity || hasRegisteredArrears) && enteredPaymentAmount > 0 && (
                 <div className="pos-balance-row">
                   <span>Arrears paid · arrears remaining</span>
-                  <strong>{money.format(guestArrearsPaid)} · {money.format(remainingPreviousOutstanding)}</strong>
+                  <strong>{money.format(arrearsPaidPreview)} · {money.format(remainingPreviousOutstanding)}</strong>
                 </div>
               )}
               <div className="pos-total-row pos-combined-total">
@@ -990,6 +1079,9 @@ export default function PosPage({ token }) {
                 </>
               )}
               <span>Total</span><strong>{money.format(receipt.totalAmount)}</strong>
+              <span>Customer Paid</span><strong>{formatRs(receipt.customerPaidAmount ?? receipt.totalPaymentReceived ?? receipt.paidAmount)}</strong>
+              <span>Balance Due</span><strong>{formatRs(receipt.outstandingAmount)}</strong>
+              <span>Change Returned</span><strong>{formatRs(receipt.changeReturned ?? 0)}</strong>
               {Number(receipt.previousBalance || 0) > 0 && (
                 <>
                   <span>Previous balance</span><strong>{money.format(Number(receipt.previousBalance))}</strong>

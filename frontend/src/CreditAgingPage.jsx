@@ -137,13 +137,13 @@ export default function CreditAgingPage({ token, onViewCustomer, refreshKey = 0 
         </div>
       </div>
 
-      <div className="table-card">
+      <div className="catalog-table-wrap">
         {loading ? (
           <div className="table-state">Calculating customer credit aging...</div>
         ) : rows.length === 0 ? (
           <div className="table-state">No unpaid customer credit matches this filter.</div>
         ) : (
-          <table className="data-table">
+          <table className="catalog-table aging-table">
             <thead>
               <tr>
                 <th>Customer</th>
@@ -166,13 +166,13 @@ export default function CreditAgingPage({ token, onViewCustomer, refreshKey = 0 
                     onClick={() => onViewCustomer(row.customerId)}
                   >
                     <td>
-                      <strong>{row.customerName}</strong>
-                      <small>ID #{row.customerId}</small>
+                      <div className="product-name">{row.customerName}</div>
+                      <div className="product-subtext">ID #{row.customerId}</div>
                     </td>
-                    <td>{row.phone || '—'}</td>
-                    <td className="due-cell">{money.format(Number(row.totalOutstanding))}</td>
-                    <td>{row.oldestUnpaidDate ? dateFormat.format(new Date(row.oldestUnpaidDate)) : '—'}</td>
-                    <td><strong>{row.overdueDays} days</strong></td>
+                    <td className="aging-nowrap">{row.phone || '—'}</td>
+                    <td className="amount-due aging-nowrap"><strong>{money.format(Number(row.totalOutstanding))}</strong></td>
+                    <td className="aging-nowrap">{row.oldestUnpaidDate ? dateFormat.format(new Date(row.oldestUnpaidDate)) : '—'}</td>
+                    <td className="aging-nowrap"><strong>{row.overdueDays} days</strong></td>
                     <td><span className={meta.className}>{meta.label}</span></td>
                     <td>
                       <div className="aging-invoice-pills">

@@ -16,6 +16,7 @@ import com.autospare.service.SalesReturnService;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -90,16 +91,18 @@ public class SalesController {
     @ResponseStatus(HttpStatus.CREATED)
     public SaleResponse checkout(
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            Authentication authentication,
             @Valid @RequestBody CheckoutRequest request
     ) {
+        String createdByUsername = authentication == null ? null : authentication.getName();
         if (idempotencyService == null) {
-            return salesService.checkout(request);
+            return salesService.checkout(request, createdByUsername);
         }
         return idempotencyService.execute(
                 idempotencyKey,
                 "/api/sales/checkout",
                 SaleResponse.class,
-                () -> salesService.checkout(request)
+                () -> salesService.checkout(request, createdByUsername)
         );
     }
 
