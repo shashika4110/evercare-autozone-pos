@@ -11,6 +11,10 @@ public record PurchaseReceiptResponse(
         BigDecimal totalAmount,
         String notes,
         OffsetDateTime createdAt,
-        List<PurchaseReceiptItemResponse> items
+        List<PurchaseReceiptItemResponse> items,
+        BigDecimal paidAmount,
+        BigDecimal outstandingAmount,
+        String paymentStatus,
+        List<PurchasePaymentResponse> payments
 ) {
 }

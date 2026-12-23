@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { AlertCircle, Download, FileSpreadsheet, Filter, RotateCcw, Search, UsersRound } from 'lucide-react'
 import { formatRs } from './discountUtils.js'
 import { downloadCreditReportPdf } from './creditReportPdf.js'
+import PerformanceReportsSection from './PerformanceReportsSection.jsx'
 
 const REPORT_TYPES = [
   { id: 'all-debtors', label: 'All Debtors' },
@@ -35,6 +36,7 @@ const formatDateTime = (value) => {
 }
 
 export default function ReportsPage({ token, onViewCustomer }) {
+  const [reportSection, setReportSection] = useState('performance')
   const [defaultYear] = useState(() => String(new Date().getFullYear()))
   const [defaultMonth] = useState(() => String(new Date().getMonth() + 1))
   const [reportType, setReportType] = useState('all-debtors')
@@ -451,18 +453,45 @@ export default function ReportsPage({ token, onViewCustomer }) {
       <div className="page-heading product-heading">
         <div>
           <span className="eyebrow">Owner reports</span>
-          <h1>Customer Credit &amp; Balance Reports</h1>
-          <p>Analyze debtors, monthly credit sales, employee-wise credit, customer payment history, and custom date ranges.</p>
+          <h1>{reportSection === 'performance' ? 'Daily, Monthly & Yearly Reports' : 'Customer Credit & Balance Reports'}</h1>
+          <p>
+            {reportSection === 'performance'
+              ? 'Analyze daily, monthly, and yearly sales, profit, collections, purchases, returns, and trends.'
+              : 'Analyze debtors, monthly credit sales, employee-wise credit, customer payment history, and custom date ranges.'}
+          </p>
         </div>
-        <button
-          type="button"
-          className="primary-button"
-          onClick={handleDownloadPdf}
-          disabled={loading || (reportType !== 'balances' && !creditData)}
-        >
-          <Download size={17} /> Download PDF
-        </button>
+        <div className="report-section-switch">
+          <button
+            type="button"
+            className={reportSection === 'performance' ? 'primary-button' : 'secondary-button'}
+            onClick={() => setReportSection('performance')}
+          >
+            Daily / Monthly / Yearly
+          </button>
+          <button
+            type="button"
+            className={reportSection === 'credit' ? 'primary-button' : 'secondary-button'}
+            onClick={() => setReportSection('credit')}
+          >
+            Customer Credit Reports
+          </button>
+          {reportSection === 'credit' && (
+            <button
+              type="button"
+              className="primary-button"
+              onClick={handleDownloadPdf}
+              disabled={loading || (reportType !== 'balances' && !creditData)}
+            >
+              <Download size={17} /> Download PDF
+            </button>
+          )}
+        </div>
       </div>
+
+      {reportSection === 'performance' ? (
+        <PerformanceReportsSection token={token} />
+      ) : (
+        <>
 
       <div className="report-type-tabs" role="tablist" aria-label="Report types">
         {REPORT_TYPES.map((tab) => (
@@ -931,6 +960,8 @@ export default function ReportsPage({ token, onViewCustomer }) {
             </tbody>
           </table>
         </div>
+      )}
+        </>
       )}
     </section>
   )

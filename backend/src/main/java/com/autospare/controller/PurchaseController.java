@@ -1,5 +1,7 @@
+
 package com.autospare.controller;
 
+import com.autospare.dto.inventory.PurchasePaymentRequest;
 import com.autospare.dto.inventory.PurchaseReceiptRequest;
 import com.autospare.dto.inventory.PurchaseReceiptResponse;
 import com.autospare.dto.inventory.PurchaseReturnRequest;
@@ -20,6 +22,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/purchases")
 public class PurchaseController {
+
     private final PurchaseService purchaseService;
 
     public PurchaseController(PurchaseService purchaseService) {
@@ -33,8 +36,19 @@ public class PurchaseController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public PurchaseReceiptResponse receive(@Valid @RequestBody PurchaseReceiptRequest request) {
+    public PurchaseReceiptResponse receive(
+            @Valid @RequestBody PurchaseReceiptRequest request
+    ) {
         return purchaseService.receive(request);
+    }
+
+    @PostMapping("/{receiptId}/payments")
+    @ResponseStatus(HttpStatus.CREATED)
+    public PurchaseReceiptResponse addPayment(
+            @PathVariable long receiptId,
+            @Valid @RequestBody PurchasePaymentRequest request
+    ) {
+        return purchaseService.addPayment(receiptId, request);
     }
 
     @PostMapping("/{receiptId}/returns")

@@ -82,12 +82,11 @@ class InventoryAndLedgerAccountingTest {
                 customer.id(),
                 null,
                 "RETAIL",
-                new BigDecimal("50.00"),
-                List.of(new SaleItemRequest(productId, 2)),
+                List.of(new SaleItemRequest(productId, 2, "FIXED_AMOUNT", new BigDecimal("25.00"))),
                 List.of()
         ));
-        assertDecimal("350.00", sale.totalAmount());
-        assertDecimal("375.00", scalar("SELECT outstanding_balance FROM customers WHERE id = ?", customer.id()));
+        assertDecimal("450.00", sale.totalAmount());
+        assertDecimal("475.00", scalar("SELECT outstanding_balance FROM customers WHERE id = ?", customer.id()));
         assertDecimal("300.00", scalar("SELECT cogs_amount FROM sale_items WHERE sale_id = ?", sale.id()));
 
         long saleItemId = scalarLong("SELECT id FROM sale_items WHERE sale_id = ?", sale.id());
@@ -96,8 +95,8 @@ class InventoryAndLedgerAccountingTest {
                 "Returned one item",
                 List.of(new SalesReturnItemRequest(saleItemId, 1, true))
         ));
-        assertDecimal("175.00", salesReturn.invoiceOutstanding());
-        assertDecimal("200.00", scalar("SELECT outstanding_balance FROM customers WHERE id = ?", customer.id()));
+        assertDecimal("225.00", salesReturn.invoiceOutstanding());
+        assertDecimal("250.00", scalar("SELECT outstanding_balance FROM customers WHERE id = ?", customer.id()));
 
         customerPaymentService.record(customer.id(), new CustomerPaymentRequest(
                 sale.id(),
@@ -105,11 +104,11 @@ class InventoryAndLedgerAccountingTest {
                 "CASH",
                 null
         ));
-        assertDecimal("150.00", scalar("SELECT outstanding_balance FROM customers WHERE id = ?", customer.id()));
+        assertDecimal("200.00", scalar("SELECT outstanding_balance FROM customers WHERE id = ?", customer.id()));
         assertEquals(18, scalarInt("SELECT quantity_on_hand FROM inventory WHERE product_id = ?", productId));
         assertDecimal("150.000000", scalar("SELECT average_unit_cost FROM inventory WHERE product_id = ?", productId));
-        assertDecimal("175.00", scalar("SELECT SUM(total_amount - returned_amount) FROM sales WHERE id = ?", sale.id()));
-        assertDecimal("25.00", scalar("""
+        assertDecimal("225.00", scalar("SELECT SUM(total_amount - returned_amount) FROM sales WHERE id = ?", sale.id()));
+        assertDecimal("75.00", scalar("""
                 SELECT SUM(si.net_sales_amount - si.cogs_amount)
                        + SUM(COALESCE(sri.cogs_reversed - sri.refund_amount, 0))
                 FROM sale_items si
@@ -149,7 +148,7 @@ class InventoryAndLedgerAccountingTest {
         Long productId = jdbcTemplate.queryForObject("""
                 INSERT INTO products
                     (sku, name, category_id, purchase_price, retail_price, wholesale_price)
-                VALUES (?, ?, ?, 100.00, 200.00, 180.00)
+                VALUES (?, ?, ?, 100.00, 250.00, 180.00)
                 RETURNING id
                 """, Long.class, "COST-" + suffix, "Costing product " + suffix, categoryId);
         jdbcTemplate.update("""

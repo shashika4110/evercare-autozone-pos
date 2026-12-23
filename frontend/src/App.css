@@ -3420,3 +3420,274 @@
 .aging-nowrap {
   white-space: nowrap;
 }
+
+
+/* Daily / Monthly / Yearly Performance Reports */
+.report-section-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.performance-reports-section {
+  display: grid;
+  gap: 16px;
+}
+
+.comparison-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  padding: 12px 16px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  font-size: 13.5px;
+}
+
+.performance-charts-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.chart-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 14px;
+}
+
+.chart-card h3 {
+  margin: 0 0 10px;
+  font-size: 14.5px;
+  color: #0f172a;
+}
+
+.performance-reports-section .catalog-table-wrap h3 {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+
+@media (max-width: 900px) {
+  .performance-charts-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Supplier Purchase Payment Styles */
+
+.purchase-payment-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 28px;
+  margin-top: 16px;
+  padding: 14px 16px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+
+.purchase-payment-summary > div {
+  display: grid;
+  gap: 5px;
+  min-width: 110px;
+}
+
+.purchase-payment-summary span,
+.purchase-payment-modal-balance span {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.purchase-payment-summary strong {
+  color: #0f172a;
+  font-size: 14px;
+}
+
+.purchase-payment-status.paid {
+  color: #15803d;
+}
+
+.purchase-payment-status.partially-paid {
+  color: #b45309;
+}
+
+.purchase-payment-status.unpaid {
+  color: #dc2626;
+}
+
+.purchase-payment-history {
+  margin-top: 12px;
+  border-top: 1px solid #e2e8f0;
+  padding-top: 12px;
+}
+
+.purchase-payment-history summary {
+  cursor: pointer;
+  color: #334155;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.purchase-payment-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.purchase-payment-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  padding: 10px 12px;
+  background: #f8fafc;
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+.purchase-payment-row strong {
+  color: #0f172a;
+}
+
+.purchase-payment-row span {
+  color: #64748b;
+}
+
+.purchase-payment-modal-balance {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 10px;
+}
+
+.purchase-payment-modal-balance strong {
+  color: #1d4ed8;
+  font-size: 20px;
+}
+
+@media (max-width: 640px) {
+  .purchase-payment-summary {
+    align-items: flex-start;
+    gap: 14px;
+  }
+
+  .purchase-payment-summary > div {
+    min-width: calc(50% - 10px);
+  }
+
+  .purchase-payment-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .purchase-payment-modal-balance {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
+
+
+/* Daily Cash Flow & Cash-in-Hand Summary */
+.cash-flow-card {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+}
+
+.cash-flow-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.cash-flow-header h3 {
+  margin: 0;
+}
+
+.cash-flow-header small {
+  color: #64748b;
+}
+
+.cash-flow-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.cash-flow-stat,
+.cash-flow-input {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.cash-flow-stat span,
+.cash-flow-input span {
+  font-size: 12px;
+  color: #475569;
+  font-weight: 600;
+}
+
+.cash-flow-stat strong {
+  font-size: 15px;
+  color: #0f172a;
+}
+
+.cash-flow-input input {
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  font-size: 14px;
+}
+
+.cash-flow-input.wide {
+  grid-column: span 2;
+}
+
+.cash-flow-stat.highlight {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+
+.cash-flow-stat.variance.shortage {
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+.cash-flow-stat.variance.shortage strong {
+  color: #dc2626;
+}
+
+.cash-flow-stat.variance.excess {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+}
+
+.cash-flow-stat.variance.excess strong {
+  color: #15803d;
+}
+
+@media (max-width: 900px) {
+  .cash-flow-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .cash-flow-input.wide {
+    grid-column: span 1;
+  }
+}
