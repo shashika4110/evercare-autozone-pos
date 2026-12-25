@@ -17,6 +17,10 @@ spring:
     enabled: true
     clean-disabled: true
     locations: classpath:db/migration
+  servlet:
+    multipart:
+      max-file-size: 100MB
+      max-request-size: 100MB
 
 server:
   port: ${SERVER_PORT:8080}
