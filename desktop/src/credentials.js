@@ -11,6 +11,10 @@ function readPublicConfig() {
   return JSON.parse(fs.readFileSync(configPath(), 'utf8'))
 }
 
+function normalizeMode(value) {
+  return String(value || '').trim().toLowerCase() === 'cloud' ? 'cloud' : 'local'
+}
+
 function normalizeCloudApiUrl(value) {
   const trimmed = String(value || '').trim().replace(/\/+$/, '')
   if (!trimmed) return ''
@@ -28,15 +32,19 @@ function normalizeCloudApiUrl(value) {
 
 function writePublicConfig(config) {
   ensureAppDirectories()
+  const existing = readPublicConfig() || {}
+  const merged = { ...existing, ...config }
   const safe = {
-    host: config.host || '127.0.0.1',
-    port: Number(config.port || 5432),
-    database: config.database,
-    username: config.username,
-    postgresBinDir: config.postgresBinDir || '',
-    serverPort: Number(config.serverPort || 18080),
-    cloudApiUrl: normalizeCloudApiUrl(config.cloudApiUrl),
-    configuredAt: config.configuredAt || new Date().toISOString(),
+    mode: normalizeMode(merged.mode),
+    host: merged.host || '127.0.0.1',
+    port: Number(merged.port || 5432),
+    database: merged.database || 'autospare_pos',
+    username: merged.username || 'postgres',
+    postgresBinDir: merged.postgresBinDir || '',
+    serverPort: Number(merged.serverPort || 18080),
+    cloudFrontendUrl: normalizeCloudApiUrl(merged.cloudFrontendUrl),
+    cloudApiUrl: normalizeCloudApiUrl(merged.cloudApiUrl),
+    configuredAt: merged.configuredAt || new Date().toISOString(),
   }
   fs.writeFileSync(configPath(), JSON.stringify(safe, null, 2), { encoding: 'utf8', mode: 0o600 })
 }
@@ -126,6 +134,7 @@ function loadRuntimeSettings() {
 module.exports = {
   readPublicConfig,
   writePublicConfig,
+  normalizeMode,
   normalizeCloudApiUrl,
   saveSecrets,
   loadSecrets,

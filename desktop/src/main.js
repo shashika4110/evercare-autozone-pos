@@ -15,6 +15,7 @@ const {
   loadRuntimeSettings,
   readPublicConfig,
   writePublicConfig,
+  normalizeMode,
   normalizeCloudApiUrl,
   saveSecrets,
   generateJwtSecret,
@@ -28,6 +29,7 @@ const { choosePort, waitForHealth, startBackend, stopBackend, backendRunning, la
 let mainWindow = null
 let splashWindow = null
 let setupWindow = null
+let modeWindow = null
 let runtime = null
 let starting = false
 
@@ -81,16 +83,24 @@ function createMenu() {
           },
         },
         {
+          label: 'Connection mode (Local / Cloud)…',
+          click: () => showModeSettings(),
+        },
+        {
           label: 'Cloud API status…',
           click: () => {
-            const url = configuredCloudApiUrl()
+            const mode = configuredMode()
+            const frontendUrl = configuredCloudFrontendUrl()
+            const apiUrl = configuredCloudApiUrl()
             dialog.showMessageBox({
               type: 'info',
-              title: 'Cloud API Connection',
-              message: url ? `Connected to Cloud API: ${url}` : 'Running in Local Shop Server Mode',
-              detail: url
-                ? 'Windows POS and Android PWA share this central cloud backend.'
-                : 'Set EVERCARE_CLOUD_API_URL or cloudApiUrl in config.json to connect to the central cloud backend.',
+              title: 'Connection Mode Status',
+              message: mode === 'cloud'
+                ? 'Active Mode: Cloud Mode (Multi-Device)'
+                : 'Active Mode: Local Mode (This PC Only)',
+              detail: mode === 'cloud'
+                ? `Frontend URL: ${frontendUrl || 'Not set'}\nBackend API URL: ${apiUrl || 'Not set'}\n\nDesktop and mobile share the same cloud backend and Neon PostgreSQL database.`
+                : 'Running local shop server with local PostgreSQL database (autospare_pos).',
             })
           },
         },
@@ -130,11 +140,30 @@ function configuredCloudApiUrl() {
   return normalizeCloudApiUrl(cfg?.cloudApiUrl)
 }
 
+function configuredCloudFrontendUrl() {
+  const envUrl = normalizeCloudApiUrl(process.env.EVERCARE_CLOUD_FRONTEND_URL)
+  if (envUrl) return envUrl
+  const cfg = readPublicConfig()
+  return normalizeCloudApiUrl(cfg?.cloudFrontendUrl)
+}
+
+function configuredMode() {
+  const envMode = String(process.env.EVERCARE_MODE || '').trim().toLowerCase()
+  if (envMode === 'cloud' || envMode === 'local') return envMode
+  const cfg = readPublicConfig()
+  if (cfg?.mode === 'cloud' || cfg?.mode === 'local') return cfg.mode
+  if (!loadRuntimeSettings() && (configuredCloudFrontendUrl() || configuredCloudApiUrl())) {
+    return 'cloud'
+  }
+  return 'local'
+}
+
 function isTrustedLocalOrigin(urlString) {
   try {
     const parsed = new URL(urlString)
-    const cloudUrl = configuredCloudApiUrl()
-    if (cloudUrl && parsed.origin === cloudUrl) {
+    const cloudApi = configuredCloudApiUrl()
+    const cloudFrontend = configuredCloudFrontendUrl()
+    if ((cloudApi && parsed.origin === cloudApi) || (cloudFrontend && parsed.origin === cloudFrontend)) {
       return true
     }
     return parsed.protocol === 'http:' && (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost')
@@ -164,9 +193,11 @@ function applyWindowSecurity(win) {
   win.webContents.on('will-navigate', (event, url) => {
     try {
       const parsed = new URL(url)
-      const cloudUrl = configuredCloudApiUrl()
+      const cloudApi = configuredCloudApiUrl()
+      const cloudFrontend = configuredCloudFrontendUrl()
       const allowed = parsed.protocol === 'file:'
-        || (cloudUrl && parsed.origin === cloudUrl)
+        || (cloudApi && parsed.origin === cloudApi)
+        || (cloudFrontend && parsed.origin === cloudFrontend)
         || ((parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost') && parsed.protocol === 'http:')
       if (!allowed) {
         event.preventDefault()
@@ -247,34 +278,136 @@ function showSetup() {
   })
 }
 
+function showModeSettings() {
+  if (modeWindow && !modeWindow.isDestroyed()) {
+    modeWindow.focus()
+    return
+  }
+  const hasParent = Boolean(mainWindow && !mainWindow.isDestroyed())
+  modeWindow = new BrowserWindow({
+    width: 580,
+    height: 600,
+    minWidth: 520,
+    minHeight: 540,
+    useContentSize: true,
+    resizable: true,
+    show: false,
+    backgroundColor: '#efe8dc',
+    autoHideMenuBar: true,
+    parent: hasParent ? mainWindow : undefined,
+    modal: hasParent,
+    title: 'Connection Mode — Evercare Autozone',
+    icon: logoPath(),
+    webPreferences: browserPrefs(),
+  })
+  modeWindow.removeMenu()
+  applyWindowSecurity(modeWindow)
+
+  let shown = false
+  const revealModeWindow = () => {
+    if (shown || !modeWindow || modeWindow.isDestroyed()) return
+    shown = true
+    modeWindow.show()
+    modeWindow.focus()
+  }
+  const fallbackTimer = setTimeout(revealModeWindow, 1200)
+  modeWindow.once('ready-to-show', () => {
+    clearTimeout(fallbackTimer)
+    revealModeWindow()
+  })
+  modeWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription) => {
+    clearTimeout(fallbackTimer)
+    dialog.showErrorBox(
+      'Connection Mode Error',
+      `Unable to load Connection Mode settings (${errorDescription} / ${errorCode}).`
+    )
+    if (modeWindow && !modeWindow.isDestroyed()) {
+      modeWindow.close()
+    }
+  })
+  modeWindow.webContents.on('render-process-gone', (_event, details) => {
+    clearTimeout(fallbackTimer)
+    dialog.showErrorBox(
+      'Connection Mode Error',
+      `Connection Mode window stopped unexpectedly (${details?.reason || 'unknown'}).`
+    )
+    if (modeWindow && !modeWindow.isDestroyed()) {
+      modeWindow.close()
+    }
+  })
+  modeWindow.on('closed', () => {
+    clearTimeout(fallbackTimer)
+    modeWindow = null
+  })
+  modeWindow.loadFile(path.join(__dirname, 'mode.html')).catch((error) => {
+    clearTimeout(fallbackTimer)
+    dialog.showErrorBox('Connection Mode Error', `Unable to open Connection Mode settings: ${error.message}`)
+    if (modeWindow && !modeWindow.isDestroyed()) {
+      modeWindow.close()
+    }
+  })
+}
+
 async function startApplication() {
   if (starting) return
   starting = true
   ensureAppDirectories()
-  runtime = loadRuntimeSettings()
-  const cloudUrl = configuredCloudApiUrl()
-  if (!runtime && cloudUrl) {
-    showSplash(`Connecting to Evercare Autozone Cloud (${cloudUrl})…`)
-    await session.defaultSession.clearCache()
-    mainWindow = new BrowserWindow({
-      width: 1440,
-      height: 900,
-      minWidth: 1100,
-      minHeight: 720,
-      title: 'Evercare Autozone',
-      icon: logoPath(),
-      webPreferences: browserPrefs(),
-    })
-    applyWindowSecurity(mainWindow)
-    mainWindow.loadURL(cloudUrl)
-    mainWindow.on('closed', () => {
-      mainWindow = null
-    })
-    if (splashWindow) splashWindow.close()
-    if (setupWindow) setupWindow.close()
-    starting = false
+  const mode = configuredMode()
+  if (mode === 'cloud') {
+    runtime = null
+    const cloudFrontendUrl = configuredCloudFrontendUrl()
+    const cloudApiUrl = configuredCloudApiUrl()
+    if (!cloudFrontendUrl || !cloudApiUrl) {
+      showSplashError(
+        'Cloud Mode is enabled, but Cloud Frontend URL or Cloud Backend API URL is missing.\n\nUse File -> Connection mode (Local / Cloud) to configure both URLs or switch to Local Mode.'
+      )
+      starting = false
+      return
+    }
+    showSplash(`Connecting to Evercare Autozone Cloud (${cloudFrontendUrl})…`)
+    try {
+      await session.defaultSession.clearCache()
+      const cloudWin = new BrowserWindow({
+        width: 1440,
+        height: 900,
+        minWidth: 1100,
+        minHeight: 720,
+        show: false,
+        title: 'Evercare Autozone (Cloud Mode)',
+        icon: logoPath(),
+        webPreferences: browserPrefs(),
+      })
+      mainWindow = cloudWin
+      applyWindowSecurity(cloudWin)
+      cloudWin.webContents.once('did-fail-load', (_event, errorCode, errorDescription) => {
+        if (!cloudWin.isDestroyed()) {
+          cloudWin.destroy()
+        }
+        mainWindow = null
+        showSplashError(
+          `Unable to reach Evercare Autozone Cloud (${cloudFrontendUrl}).\n\nError: ${errorDescription} (${errorCode})\nCloud Mode will not fall back to Local Mode. Check your internet connection or use File -> Connection mode.`
+        )
+      })
+      cloudWin.webContents.once('did-finish-load', () => {
+        if (!cloudWin.isDestroyed()) {
+          cloudWin.show()
+        }
+        if (splashWindow) splashWindow.close()
+        if (setupWindow) setupWindow.close()
+      })
+      cloudWin.on('closed', () => {
+        if (mainWindow === cloudWin) mainWindow = null
+      })
+      await cloudWin.loadURL(cloudFrontendUrl)
+    } catch (error) {
+      showSplashError(`Cloud Mode connection failed: ${error.message}`)
+    } finally {
+      starting = false
+    }
     return
   }
+
+  runtime = loadRuntimeSettings()
   if (!runtime) {
     starting = false
     showSetup()
@@ -338,6 +471,11 @@ async function startApplication() {
 }
 
 async function runBackup(notify, destinationDir) {
+  if (configuredMode() === 'cloud') {
+    const message = 'Local database backup is only available in Local Mode. Cloud Mode uses your Neon cloud database.'
+    if (notify) dialog.showErrorBox('Backup unavailable in Cloud Mode', message)
+    return { ok: false, message }
+  }
   runtime = runtime || loadRuntimeSettings()
   if (!runtime) {
     if (notify) {
@@ -401,6 +539,13 @@ async function restartBackendIfNeeded() {
 }
 
 async function runRestoreInteractive() {
+  if (configuredMode() === 'cloud') {
+    dialog.showErrorBox(
+      'Restore unavailable in Cloud Mode',
+      'Local database restore is only available in Local Mode.'
+    )
+    return
+  }
   runtime = runtime || loadRuntimeSettings()
   if (!runtime) {
     dialog.showErrorBox('Restore unavailable', 'Complete first-run setup before restoring.')
@@ -487,6 +632,27 @@ ipcMain.handle('setup:detectPostgres', () => detectPostgres())
 ipcMain.handle('setup:openPostgresDownload', () =>
   shell.openExternal('https://www.enterprisedb.com/downloads/postgres-postgresql-downloads'))
 
+ipcMain.handle('setup:completeCloud', async (_event, payload = {}) => {
+  const cloudFrontendUrl = normalizeCloudApiUrl(payload.cloudFrontendUrl)
+  const cloudApiUrl = normalizeCloudApiUrl(payload.cloudApiUrl)
+  if (!cloudFrontendUrl) {
+    return { ok: false, message: 'Enter a valid https:// Cloud Frontend URL (Cloudflare Pages).' }
+  }
+  if (!cloudApiUrl) {
+    return { ok: false, message: 'Enter a valid https:// Cloud Backend API URL (SnapDeploy).' }
+  }
+  writePublicConfig({
+    mode: 'cloud',
+    cloudFrontendUrl,
+    cloudApiUrl,
+  })
+  if (setupWindow) {
+    setupWindow.close()
+  }
+  await startApplication()
+  return { ok: true }
+})
+
 ipcMain.handle('setup:complete', async (_event, payload) => {
   try {
     const detected = detectPostgres()
@@ -508,6 +674,7 @@ ipcMain.handle('setup:complete', async (_event, payload) => {
     let password = payload.superuserPassword
     if (exists.exists) {
       writePublicConfig({
+        mode: 'local',
         host: payload.host,
         port: payload.port,
         database: DATABASE_NAME,
@@ -536,6 +703,7 @@ ipcMain.handle('setup:complete', async (_event, payload) => {
       username = created.username
       password = created.usedRestrictedUser ? appPassword : payload.superuserPassword
       writePublicConfig({
+        mode: 'local',
         host: payload.host,
         port: payload.port,
         database: DATABASE_NAME,
@@ -581,6 +749,9 @@ ipcMain.handle('db:chooseBackupDestination', async () => {
 })
 
 ipcMain.handle('db:chooseRestoreFile', async () => {
+  if (configuredMode() === 'cloud') {
+    return { ok: false, message: 'Local database restore is only available in Local Mode. Use Cloud Backup & Restore in the app.' }
+  }
   const selected = await dialog.showOpenDialog({
     title: 'Select an Evercare Autozone database backup',
     defaultPath: backupDir(),
@@ -602,6 +773,9 @@ ipcMain.handle('db:chooseRestoreFile', async () => {
 })
 
 ipcMain.handle('db:restore', async (_event, { filePath, confirmation }) => {
+  if (configuredMode() === 'cloud') {
+    return { ok: false, message: 'Local database restore is only available in Local Mode. Cloud Mode operates only on the cloud database.' }
+  }
   if (confirmation !== 'RESTORE') {
     return { ok: false, message: 'Restore was not confirmed. Type RESTORE to continue.' }
   }
@@ -642,7 +816,45 @@ ipcMain.handle('app:openLogsFolder', () => {
 })
 
 ipcMain.handle('app:getApiBaseUrl', () => {
-  return configuredCloudApiUrl()
+  return configuredMode() === 'cloud' ? configuredCloudApiUrl() : ''
+})
+
+ipcMain.handle('app:getModeConfig', () => ({
+  mode: configuredMode(),
+  cloudFrontendUrl: configuredCloudFrontendUrl(),
+  cloudApiUrl: configuredCloudApiUrl(),
+}))
+
+ipcMain.handle('app:setModeConfig', async (_event, payload = {}) => {
+  const mode = normalizeMode(payload.mode)
+  const cloudFrontendUrl = normalizeCloudApiUrl(payload.cloudFrontendUrl)
+  const cloudApiUrl = normalizeCloudApiUrl(payload.cloudApiUrl)
+  if (mode === 'cloud') {
+    if (!cloudFrontendUrl) {
+      return { ok: false, message: 'Enter a valid https:// Cloud Frontend URL (Cloudflare Pages).' }
+    }
+    if (!cloudApiUrl) {
+      return { ok: false, message: 'Enter a valid https:// Cloud Backend API URL (SnapDeploy).' }
+    }
+  }
+  const existing = readPublicConfig() || {}
+  try {
+    writePublicConfig({
+      ...existing,
+      mode,
+      cloudFrontendUrl: cloudFrontendUrl || existing.cloudFrontendUrl || '',
+      cloudApiUrl: cloudApiUrl || existing.cloudApiUrl || '',
+    })
+  } catch (error) {
+    return { ok: false, message: error.message || 'Unable to save connection mode configuration.' }
+  }
+  if (modeWindow && !modeWindow.isDestroyed()) {
+    modeWindow.close()
+  }
+  await stopBackend().catch(() => {})
+  app.relaunch()
+  app.exit(0)
+  return { ok: true }
 })
 
 ipcMain.handle('app:setCloudApiUrl', async (_event, url) => {

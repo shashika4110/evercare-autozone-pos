@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' file: data:;" />
+  <title>Connection Mode — Evercare Autozone</title>
+  <style>
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: #efe8dc;
+      color: #171410;
+    }
+    .page {
+      padding: 20px 24px 24px;
+      box-sizing: border-box;
+    }
+    h2 {
+      margin: 0 0 6px;
+      font-size: 20px;
+    }
+    p {
+      margin: 0 0 14px;
+      color: #57534e;
+      font-size: 13.5px;
+      line-height: 1.45;
+    }
+    .status-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: #f5efe4;
+      border: 1px solid #e4d9c8;
+      border-radius: 10px;
+      padding: 9px 12px;
+      margin-bottom: 12px;
+      font-size: 13px;
+    }
+    .status-label {
+      color: #57534e;
+      font-weight: 600;
+    }
+    .status-badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      background: #1e293b;
+      color: #ffffff;
+    }
+    .status-badge.cloud {
+      background: #0f766e;
+    }
+    .card {
+      background: #fffaf3;
+      border: 1px solid #e4d9c8;
+      border-radius: 14px;
+      padding: 16px;
+    }
+    label {
+      display: block;
+      font-weight: 600;
+      margin-top: 12px;
+      font-size: 13.5px;
+    }
+    label:first-child {
+      margin-top: 0;
+    }
+    input, select {
+      width: 100%;
+      box-sizing: border-box;
+      margin-top: 5px;
+      padding: 9px 11px;
+      border: 1px solid #d7cbb8;
+      border-radius: 9px;
+      font-size: 14px;
+      background: #ffffff;
+      color: #171410;
+    }
+    input:focus, select:focus {
+      outline: 2px solid #e11d2a;
+      outline-offset: 1px;
+      border-color: #e11d2a;
+    }
+    .note {
+      margin-top: 12px;
+      font-size: 12.5px;
+      color: #57534e;
+      background: #f5efe4;
+      padding: 10px 12px;
+      border-radius: 9px;
+      line-height: 1.4;
+    }
+    .error {
+      color: #b91c1c;
+      font-size: 13px;
+      margin-top: 10px;
+      min-height: 18px;
+      line-height: 1.35;
+    }
+    .actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      margin-top: 14px;
+    }
+    button {
+      border: 0;
+      border-radius: 9px;
+      padding: 10px 16px;
+      font-weight: 700;
+      cursor: pointer;
+      font-size: 13.5px;
+    }
+    button:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+    .secondary {
+      background: #e7dfd1;
+      color: #171410;
+    }
+    .primary {
+      background: #e11d2a;
+      color: #ffffff;
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <h2>Connection Mode Settings</h2>
+    <p>Switch safely between Local Mode (local PostgreSQL <code>autospare_pos</code>) and Cloud Mode (Cloudflare Pages + SnapDeploy + Neon). Existing local secrets and data are preserved.</p>
+
+    <div class="status-bar">
+      <span class="status-label">Currently Saved Mode:</span>
+      <span class="status-badge" id="currentModeBadge">Loading…</span>
+    </div>
+
+    <form class="card" id="modeForm" novalidate>
+      <label for="modeSelect">Connection Mode
+        <select id="modeSelect" name="mode">
+          <option value="local">Local Mode (Local Shop Server + PostgreSQL)</option>
+          <option value="cloud">Cloud Mode (Cloudflare Pages + SnapDeploy + Neon)</option>
+        </select>
+      </label>
+
+      <div id="cloudFields" hidden>
+        <label for="cloudFrontendUrl">Cloud Frontend URL (Cloudflare Pages)
+          <input id="cloudFrontendUrl" name="cloudFrontendUrl" type="url" placeholder="https://evercare-autozone.pages.dev" autocomplete="url" />
+        </label>
+        <label for="cloudApiUrl">Cloud Backend API URL (SnapDeploy)
+          <input id="cloudApiUrl" name="cloudApiUrl" type="url" placeholder="https://evercare-autozone-api.snapdeploy.app" autocomplete="url" />
+        </label>
+      </div>
+
+      <div class="note" id="modeNote">
+        In Cloud Mode, the desktop app does not start the local backend and never falls back to Local Mode if the cloud is unreachable.
+      </div>
+
+      <div class="error" id="modeError" role="alert"></div>
+
+      <div class="actions">
+        <button type="button" class="secondary" id="cancelBtn">Cancel</button>
+        <button type="submit" class="primary" id="saveBtn">Save &amp; Restart App</button>
+      </div>
+    </form>
+  </div>
+  <script src="mode.js"></script>
+</body>
+</html>

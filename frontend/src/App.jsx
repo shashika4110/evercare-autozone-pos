@@ -35,7 +35,7 @@ import PurchasesPage from './PurchasesPage.jsx'
 import ReportsPage from './ReportsPage.jsx'
 import BackupRestorePage from './BackupRestorePage.jsx'
 import { company } from './company.js'
-import { buildApiUrl, generateIdempotencyKey, isFinancialMutation, resolveApiBaseUrl } from './syncClient.js'
+import { buildApiUrl, generateIdempotencyKey, getCloudWakeBackoffDelay, isFinancialMutation, resolveApiBaseUrl, resolveConnectionMode, wakeCloudBackendIfNeeded } from './syncClient.js'
 import './App.css'
 import './theme-creative.css'
 
@@ -107,6 +107,9 @@ function App() {
   const [overdueBannerDismissed, setOverdueBannerDismissed] = useState(false)
   const [apiBaseUrl, setApiBaseUrl] = useState('')
   const [apiBaseReady, setApiBaseReady] = useState(false)
+  const [connectionMode, setConnectionMode] = useState('local')
+  const [cloudWakingMessage, setCloudWakingMessage] = useState('')
+  const [backendError, setBackendError] = useState('')
   const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true))
   const [lastSyncAt, setLastSyncAt] = useState(null)
   const [installPrompt, setInstallPrompt] = useState(null)
@@ -119,9 +122,11 @@ function App() {
 
   useEffect(() => {
     let active = true
-    resolveApiBaseUrl().then((url) => {
+    resolveApiBaseUrl().then(async (url) => {
+      const mode = await resolveConnectionMode(url)
       if (!active) return
       setApiBaseUrl(url)
+      setConnectionMode(mode)
       setApiBaseReady(true)
     })
     return () => {
@@ -152,26 +157,84 @@ function App() {
   useEffect(() => {
     if (!apiBaseReady) return
     let active = true
+    let retryTimer = null
+    let activeController = null
 
-    fetch(buildApiUrl(apiBaseUrl, '/api/auth/setup-required'))
-      .then((response) => {
+    const healthUrl = buildApiUrl(apiBaseUrl, '/api/auth/setup-required')
+    const checkHealth = async (timeoutMs) => {
+      activeController = new AbortController()
+      const timeoutId = window.setTimeout(() => activeController?.abort(), timeoutMs)
+      try {
+        const response = await fetch(healthUrl, { signal: activeController.signal })
         if (!response.ok) throw new Error('Backend health check failed.')
-        return response.json()
-      })
-      .then((body) => {
+        const body = await response.json()
         if (typeof body.required !== 'boolean') throw new Error('Invalid backend setup response.')
+        return body
+      } finally {
+        window.clearTimeout(timeoutId)
+        activeController = null
+      }
+    }
+
+    const startTime = Date.now()
+    let wakeTriggered = false
+    let attempt = 0
+    const maxCloudWaitMs = 150000
+
+    const attemptConnect = async () => {
+      const timeoutMs = connectionMode === 'cloud' ? 8000 : 5000
+      try {
+        const body = await checkHealth(timeoutMs)
         if (!active) return
+        setCloudWakingMessage('')
+        setBackendError('')
         setSetupRequired(body.required)
         setError('')
-      })
-      .catch(() => {
-        if (active) setError('Cannot reach the AutoSpare backend.')
-      })
+        if (attempt > 0) {
+          setReportRefreshKey((current) => current + 1)
+        }
+      } catch {
+        if (!active) return
+        if (connectionMode !== 'cloud') {
+          setCloudWakingMessage('')
+          setBackendError('Cannot reach the AutoSpare backend.')
+          setError('Cannot reach the AutoSpare backend.')
+          return
+        }
+        const elapsedMs = Date.now() - startTime
+        if (elapsedMs >= maxCloudWaitMs) {
+          setCloudWakingMessage('')
+          const message = 'Unable to connect to the Evercare Autozone cloud server. It may still be starting up or temporarily unavailable.'
+          setBackendError(message)
+          setError(message)
+          return
+        }
+        if (!wakeTriggered) {
+          wakeTriggered = true
+          wakeCloudBackendIfNeeded(apiBaseUrl, { force: setupRetryKey > 0 })
+        }
+        const elapsedSec = Math.max(1, Math.floor(elapsedMs / 1000))
+        setCloudWakingMessage(`Connecting to server… (${elapsedSec}s). Waking up cloud backend, please wait.`)
+        const delayMs = getCloudWakeBackoffDelay(attempt)
+        attempt += 1
+        retryTimer = window.setTimeout(() => {
+          if (active) attemptConnect()
+        }, delayMs)
+      }
+    }
+
+    attemptConnect()
 
     return () => {
       active = false
+      if (activeController) {
+        activeController.abort()
+      }
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer)
+      }
     }
-  }, [apiBaseReady, apiBaseUrl, setupRetryKey])
+  }, [apiBaseReady, apiBaseUrl, connectionMode, setupRetryKey])
 
   useEffect(() => {
     if (!apiBaseReady) return
@@ -457,7 +520,7 @@ function App() {
               >
                 {isOnline ? <Wifi size={14} /> : <WifiOff size={14} />}
                 <span>
-                  {isOnline
+                  {connectionMode === 'cloud' ? 'Cloud' : 'Local'} · {isOnline
                     ? (lastSyncAt ? `Synced ${lastSyncAt.toLocaleTimeString(company.locale, { hour: '2-digit', minute: '2-digit' })}` : 'Connected')
                     : 'Offline'}
                 </span>
@@ -547,6 +610,30 @@ function App() {
             </div>
           </header>
 
+          {cloudWakingMessage && (
+            <div className="workspace-message loading-banner" role="status" aria-live="polite">
+              {cloudWakingMessage}
+            </div>
+          )}
+
+          {backendError && !cloudWakingMessage && (
+            <div className="offline-status-banner" role="alert">
+              <WifiOff size={17} />
+              <span style={{ flex: 1 }}>{backendError}</span>
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => {
+                  setBackendError('')
+                  setError('')
+                  setSetupRetryKey((current) => current + 1)
+                }}
+              >
+                Retry connection
+              </button>
+            </div>
+          )}
+
           {!isOnline && (
             <div className="offline-status-banner" role="alert">
               <WifiOff size={17} />
@@ -626,7 +713,12 @@ function App() {
               onViewCustomer={setAccountCustomerId}
             />
           )}
-          {view === 'backup' && <BackupRestorePage />}
+          {view === 'backup' && (
+            <BackupRestorePage
+              connectionMode={connectionMode}
+              token={session.accessToken}
+            />
+          )}
 
           {view !== 'dashboard' && view !== 'password'
             && !['products', 'customers', 'credit-aging', 'inventory', 'purchases', 'pos', 'invoices', 'reports', 'backup'].includes(view) && (
@@ -706,12 +798,17 @@ function App() {
             <span className="eyebrow">Connection problem</span>
             <h2>Backend unavailable</h2>
             <div className="error-message" role="alert">{error}</div>
-            <p>Start the backend on port 8080, then retry.</p>
+            <p>
+              {connectionMode === 'cloud'
+                ? 'The cloud server may still be waking up from sleep. Click Retry connection to check again.'
+                : 'Start the backend on port 8080, then retry.'}
+            </p>
             <button
               className="primary-button"
               type="button"
               onClick={() => {
                 setError('')
+                setBackendError('')
                 setSetupRetryKey((current) => current + 1)
               }}
             >
@@ -719,7 +816,9 @@ function App() {
             </button>
           </section>
         ) : (
-          <div className="loading-card" role="status">Loading...</div>
+          <div className="loading-card" role="status">
+            {cloudWakingMessage || (connectionMode === 'cloud' ? 'Connecting to server…' : 'Loading...')}
+          </div>
         )}
       </main>
     )
